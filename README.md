@@ -21,3 +21,9 @@ Double click `index.html`. Two things behave differently from a file: the ping h
 Near black and cyan, mono type, thin panel rules, one ringed dial. No purple, no emoji icons, no invented metrics, no em dashes.
 
 Next steps: see [PLAN.md](PLAN.md).
+
+## Deploy
+
+This repo is connected to the Cloudflare Pages project `home-dashboard`, so a push to `main` deploys the site. No build step: the build command is empty and the output directory is the repo root.
+
+`a/`, `b/` and `c/` hold the earlier colour variants of the same page, kept so those links keep working. The cyan console at the root is the one in use.
