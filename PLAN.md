@@ -13,7 +13,35 @@ A Jarvis style console for Mohammed's own devices. It opens on the MacBook and o
 
 ## The eight Mac commands
 
-The v1 plan File at https://files.instinct.com/71job3mj0fpo-jarvis-v1-eight-commands-mac-only could not be opened while this repo was set up, so this section is deliberately blank. It needs the eight commands copied from that File. They are not written here from memory, because a wrong command would be worse than a missing one.
+The v1 plan came back with eight commands, in this order. Easy, medium and hard is how much work each one is.
+
+1. Open an app (easy)
+2. Volume and music control (easy)
+3. Start my project, meaning open a saved project setup in one go (medium)
+4. Find a file (medium)
+5. Today's calendar (medium)
+6. Write this down, dictating a note to a file (medium)
+7. Send a message (hard)
+8. Lock the screen or take a screenshot (easy)
+
+The stack the plan settled on, all of it free and offline:
+
+- Whisper through whisper.cpp, for hearing
+- openWakeWord for the wake word, using its pretrained "hey jarvis" model
+- Ollama for understanding
+- plain Python for acting
+- macOS `shortcuts run` for the actions
+
+What v1 deliberately leaves out, because these are where a live demo breaks:
+
+- always on listening
+- typing into other apps
+- anything on the phone
+
+Two notes before starting:
+
+- Check the Mac's RAM first with `sysctl hw.memsize`, then pick a 4B or an 8B model.
+- Get one command working end to end before adding the rest.
 
 ## Next step: Home Assistant, on the 24th
 
