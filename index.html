@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Home Console A</title>
+<title>Home Console</title>
 <meta name="theme-color" content="#05080A">
-<meta name="description" content="A home console built like a wall display: a ringed clock, live browser telemetry, a real event log, and device slots that stay unavailable until something is connected.">
+<meta name="description" content="A home console built like a wall display: a real command line, a ringed clock, live browser telemetry, a timestamped event log, and device slots that stay unavailable until something is connected.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080A'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%234FD8E8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%234FD8E8'/%3E%3C/svg%3E">
 <style>
   :root{
@@ -72,15 +72,17 @@
     gap:8px;
     grid-template-columns:minmax(0,1fr);
     grid-template-areas:
+      "cmd"
+      "log"
       "center"
       "rail"
-      "log"
       "devices";
   }
   @media (min-width:820px){
     .grid{
       grid-template-columns:minmax(0,1fr) minmax(0,1fr);
       grid-template-areas:
+        "cmd cmd"
         "center center"
         "rail log"
         "devices devices";
@@ -90,6 +92,7 @@
     .grid{
       grid-template-columns:280px minmax(0,1fr) 336px;
       grid-template-areas:
+        "cmd cmd cmd"
         "rail center log"
         "devices center log";
       align-items:stretch;
@@ -321,8 +324,80 @@
     max-width:76ch;
   }
 
+  /* header meta */
+  .hdr-right{flex-wrap:wrap; gap:4px 14px; margin-left:auto}
+  .hdr-meta{display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; min-width:0}
+  .hdr-top{display:inline-flex; align-items:baseline; gap:10px; white-space:nowrap}
+  .meta{display:inline-flex; align-items:baseline; gap:4px; min-width:0; max-width:100%}
+  .meta .mk{font-size:8.5px; letter-spacing:.16em; color:var(--dim)}
+  .meta .mv{
+    font-size:10px;
+    letter-spacing:.04em;
+    color:var(--text);
+    font-variant-numeric:tabular-nums;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    max-width:170px;
+  }
+  .meta .mv.na{color:var(--dim)}
+  @media (max-width:759px){
+    .hdr{
+      display:grid;
+      grid-template-columns:minmax(0,1fr) auto;
+      grid-template-areas:"brand top" "meta meta";
+      row-gap:5px;
+      margin-bottom:6px;
+    }
+    .brand{grid-area:brand}
+    .hdr-right{display:contents}
+    .hdr-top{grid-area:top; justify-self:end}
+    .hdr-meta{grid-area:meta; gap:3px 12px}
+    .meta .mv{max-width:126px}
+  }
+
+  /* command line */
+  .cmd{grid-area:cmd}
+  .cmd-row{display:flex; align-items:center; gap:7px}
+  .cmd-caret{color:var(--cyan); font-size:13px; line-height:1; flex:0 0 auto}
+  .cmd-input{
+    flex:1;
+    min-width:0;
+    font:inherit;
+    font-size:13px;
+    color:var(--text);
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:9px 10px;
+    letter-spacing:.02em;
+  }
+  .cmd-input::placeholder{color:var(--dim); letter-spacing:.02em}
+  .cmd-input:focus{outline:none; border-color:var(--line-2); box-shadow:inset 0 0 0 1px rgba(79,216,232,.22)}
+  .mic-btn{display:inline-flex; align-items:center; gap:5px; padding:8px 10px; border-radius:8px; flex:0 0 auto}
+  .mic-btn svg{width:12px; height:12px; display:block}
+  .mic-btn svg rect{fill:currentColor; stroke:none}
+  .mic-btn svg path{fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round}
+  .mic-btn .blink{display:none; width:5px; height:5px; border-radius:50%; background:#04181C}
+  .mic-btn.listening{color:#04181C; background:var(--cyan); border-color:var(--cyan)}
+  .mic-btn.listening .blink{display:inline-block; animation:blink 1s steps(1,end) infinite}
+  @keyframes blink{50%{opacity:.15}}
+  .cmd-strip{
+    display:flex;
+    flex-wrap:wrap;
+    gap:4px 10px;
+    margin-top:9px;
+    padding-top:8px;
+    border-top:1px solid var(--line);
+    font-size:9px;
+    letter-spacing:.1em;
+    text-transform:uppercase;
+    color:var(--dim);
+  }
+  .cmd-strip b{color:var(--label); font-weight:400}
+
   @media (prefers-reduced-motion:reduce){
-    *{transition:none!important}
+    *{transition:none!important; animation:none!important}
   }
 </style>
 </head>
@@ -333,15 +408,45 @@
     <div class="brand">
       <span class="led green" id="hdr-led" aria-hidden="true"></span>
       <span class="title">HOME CONSOLE</span>
-      <span class="build">b2026.12.22-a</span>
+      <span class="build">b2026.12.23-a</span>
     </div>
     <div class="hdr-right">
-      <span id="hdr-state">ONLINE</span>
-      <span class="hdr-clock" id="hdr-clock">00:00:00</span>
+      <span class="hdr-meta">
+        <span class="meta"><span class="mk">HOST</span><span class="mv" id="hdr-host">reading</span></span>
+        <span class="meta"><span class="mk">IP</span><span class="mv" id="hdr-ip">reading</span></span>
+        <span class="meta"><span class="mk">UP</span><span class="mv" id="hdr-up">00:00:00</span></span>
+      </span>
+      <span class="hdr-top">
+        <span id="hdr-state">ONLINE</span>
+        <span class="hdr-clock" id="hdr-clock">00:00:00</span>
+      </span>
     </div>
   </header>
 
   <div class="grid">
+
+    <section class="panel cmd has-vlabel" aria-label="Command line">
+      <span class="vlabel">INPUT</span>
+      <div class="edge">COMMAND</div><div class="edge edge-r" id="cmd-mode">NO BRIDGE</div>
+      <form class="cmd-row" id="cmd-form" autocomplete="off">
+        <span class="cmd-caret" aria-hidden="true">&gt;</span>
+        <input class="cmd-input" id="cmd-input" type="text" placeholder="type a command, or tap MIC" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <button type="button" class="mic-btn" id="mic-btn" aria-pressed="false" aria-label="Voice input">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"></rect><path d="M3.5 7.5v.5a4.5 4.5 0 0 0 9 0v-.5"></path><path d="M8 12.5V15"></path><path d="M5.5 15h5"></path></svg>
+          <span class="blink" aria-hidden="true"></span>
+          <span id="mic-label">MIC</span>
+        </button>
+      </form>
+      <div class="cmd-strip">
+        <span><b>ENTER</b> run</span>
+        <span><b>TAB</b> complete</span>
+        <span><b>&uarr; &darr;</b> history</span>
+        <span><b>ESC</b> clear</span>
+        <span><b>CTRL+L</b> clear log</span>
+        <span><b>MIC</b> voice</span>
+        <span><b>HELP</b> commands</span>
+      </div>
+    </section>
 
     <section class="panel rail has-vlabel" aria-label="System">
       <span class="vlabel">SESSION</span>
@@ -442,7 +547,7 @@
 
   </div>
 
-  <p class="foot">Design preview. Every number on this page is read from this browser, and no device is connected.</p>
+  <p class="foot">Every number on this page is read from this browser or from the edge serving it. No device and no Mac is connected yet, so device and Mac commands say so instead of acting.</p>
 
 </main>
 
@@ -524,6 +629,7 @@
     $('date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     var up = Math.floor(performance.now() / 1000);
     $('uptime').textContent = pad(Math.floor(up / 3600)) + ':' + pad(Math.floor((up % 3600) / 60)) + ':' + pad(up % 60);
+    $('hdr-up').textContent = $('uptime').textContent;
 
     var secs = d.getSeconds() + d.getMilliseconds() / 1000;
     var arc = $('sec-arc');
@@ -712,8 +818,11 @@
 
   $('copy-btn').addEventListener('click', function () {
     var snapshot = {
-      build: 'b2026.12.22',
+      build: BUILD,
       at: new Date().toISOString(),
+      host: HOST,
+      ip: $('hdr-ip').textContent,
+      bridge: 'not paired',
       time: $('clock').textContent,
       uptime: $('uptime').textContent,
       browser: $('r-browser').textContent,
@@ -738,16 +847,369 @@
     }
   });
 
+  /* ---------- header: host, edge ip ---------- */
+  var BUILD = 'b2026.12.23-a';
+  var HOST = location.protocol === 'file:' ? 'local file' : (location.host || 'unknown');
+
+  $('hdr-host').textContent = HOST;
+  $('hdr-host').title = HOST;
+
+  function setIp(text, cls) {
+    var el = $('hdr-ip');
+    el.textContent = text;
+    el.className = 'mv' + (cls ? ' ' + cls : '');
+    el.title = text;
+  }
+
+  function readIp() {
+    if (location.protocol === 'file:') {
+      setIp('no origin', 'na');
+      return;
+    }
+    fetch('/cdn-cgi/trace', { cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) { throw new Error('status ' + res.status); }
+        return res.text();
+      })
+      .then(function (text) {
+        var m = text.match(/^ip=([0-9a-fA-F:.]+)$/m);
+        if (!m) {
+          setIp('unavailable', 'na');
+          log('ip unavailable, the edge trace carried no address', 'warn');
+          return;
+        }
+        setIp(m[1]);
+        log('edge ip <span class="v">' + esc(m[1]) + '</span>');
+      })
+      .catch(function () {
+        setIp('unavailable', 'na');
+        log('ip unavailable, the edge trace did not answer', 'warn');
+      });
+  }
+
+  /* ---------- command line ---------- */
+  var cmdInput = $('cmd-input');
+  var cmdForm = $('cmd-form');
+  var cmdHistory = [];
+  var cmdHistoryAt = -1;
+
+  var DEVICES = [
+    { name: 'television', keys: ['tv', 'television', 'telly'] },
+    { name: 'air conditioner', keys: ['ac', 'aircon', 'conditioner'] },
+    { name: 'living room lights', keys: ['lights', 'light', 'lamp', 'lamps'] },
+    { name: 'air purifier', keys: ['purifier', 'filter'] },
+    { name: 'front door camera', keys: ['camera', 'door'] }
+  ];
+
+  var MAC = [
+    { keys: ['open'], usage: 'open APP', needs: 'opening an app needs the Mac bridge' },
+    { keys: ['volume', 'vol', 'music', 'song', 'track', 'play', 'pause'], usage: 'volume up, volume down, volume mute, music play, music pause, music next', needs: 'volume and playback need the Mac bridge' },
+    { keys: ['project'], usage: 'project', needs: 'starting the project needs the Mac bridge' },
+    { keys: ['find', 'search'], usage: 'find NAME', needs: 'file search needs the Mac bridge' },
+    { keys: ['today', 'calendar', 'agenda'], usage: 'today', needs: 'reading the calendar needs the Mac bridge' },
+    { keys: ['note', 'write', 'remember'], usage: 'note TEXT', needs: 'writing a note needs the Mac bridge' },
+    { keys: ['message', 'text', 'msg', 'send'], usage: 'message CONTACT TEXT', needs: 'sending a message needs the Mac bridge' },
+    { keys: ['lock', 'screenshot', 'shot', 'screen'], usage: 'lock, screenshot', needs: 'screen control needs the Mac bridge' }
+  ];
+
+  var COMPLETE = ['help', 'status', 'devices', 'ip', 'version', 'ping', 'clear', 'mic',
+    'open', 'volume', 'music', 'project', 'find', 'today', 'note', 'message', 'lock', 'screenshot',
+    'tv', 'lights', 'ac', 'purifier', 'camera'];
+
+  function esc(text) {
+    return String(text).replace(/[&<>"]/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch];
+    });
+  }
+
+  function findDevice(head) {
+    for (var i = 0; i < DEVICES.length; i++) {
+      if (DEVICES[i].keys.indexOf(head) !== -1) { return DEVICES[i]; }
+    }
+    return null;
+  }
+
+  function findMac(head) {
+    for (var i = 0; i < MAC.length; i++) {
+      if (MAC[i].keys.indexOf(head) !== -1) { return MAC[i]; }
+    }
+    return null;
+  }
+
+  function run(raw, source) {
+    var line = String(raw == null ? '' : raw).trim();
+    if (!line) { return; }
+    log('<span class="v">' + (source === 'voice' ? 'voice' : 'cmd') + '</span> ' + esc(line));
+    cmdHistory.push(line);
+    if (cmdHistory.length > 40) { cmdHistory.shift(); }
+    cmdHistoryAt = -1;
+
+    var parts = line.toLowerCase().split(/\s+/);
+    var head = parts[0];
+    var rest = line.slice(head.length).trim();
+
+    if (head === 'help' || head === '?') { showHelp(); return; }
+    if (head === 'clear') { clearLog(); return; }
+    if (head === 'ping') { ping('command'); return; }
+    if (head === 'mic' || head === 'voice') { toggleMic(); return; }
+    if (head === 'status') { showStatus(); return; }
+    if (head === 'devices' || head === 'device') { showDevices(); return; }
+    if (head === 'ip') {
+      log('ip <span class="v">' + esc($('hdr-ip').textContent) + '</span>, host <span class="v">' + esc(HOST) + '</span>');
+      return;
+    }
+    if (head === 'version' || head === 'about') {
+      log('home console ' + BUILD + ', one file, no dependencies');
+      return;
+    }
+
+    var device = findDevice(head);
+    if (device) { runDevice(device, parts.slice(1).join(' ')); return; }
+
+    var mac = findMac(head);
+    if (mac) { runMac(mac, rest, line); return; }
+
+    log('unknown command ' + esc(line) + ', type help for the list', 'warn');
+  }
+
+  function runDevice(device, action) {
+    var act = action.trim();
+    if (!act) {
+      log(device.name + ', say on or off, for example ' + device.keys[0] + ' on', 'warn');
+      return;
+    }
+    if (['on', 'off', 'state', 'toggle'].indexOf(act) === -1) {
+      log(device.name + ' ' + esc(act) + ', only on, off or state make sense', 'warn');
+      return;
+    }
+    log(device.name + ' ' + act + ', no device is connected yet, nothing was sent', 'warn');
+  }
+
+  function runMac(cmd, rest, line) {
+    var said = line.toLowerCase();
+    if (!rest && (cmd.keys[0] === 'open' || cmd.keys[0] === 'find' || cmd.keys[0] === 'note' || cmd.keys[0] === 'message')) {
+      log(esc(said) + ', ' + cmd.usage + ' is the shape, ' + cmd.needs + ' and none is paired, nothing was sent', 'warn');
+      return;
+    }
+    log(esc(said) + ', ' + cmd.needs + ', and no bridge is paired, so nothing was sent', 'warn');
+  }
+
+  function showHelp() {
+    log('session: help, status, devices, ip, version, ping, clear, mic');
+    log('devices: tv on, tv off, lights on, ac on, purifier on, camera state');
+    log('mac: open APP, volume up or down or mute, music play or pause or next, project, find NAME, today, note TEXT, message CONTACT TEXT, lock, screenshot');
+    log('the eight Mac commands are planned, the bridge that runs them is not paired yet');
+  }
+
+  function showStatus() {
+    log('host <span class="v">' + esc(HOST) + '</span>, ip <span class="v">' + esc($('hdr-ip').textContent) + '</span>');
+    log('up <span class="v">' + $('uptime').textContent + '</span>, ' + esc($('r-browser').textContent));
+    log('viewport <span class="v">' + esc($('r-viewport').textContent) + '</span>, rtt <span class="v">' + esc($('r-rtt').textContent) + '</span>');
+    log('devices 0 of 5 reporting, no bridge paired');
+  }
+
+  function showDevices() {
+    for (var i = 0; i < DEVICES.length; i++) {
+      log(DEVICES[i].name + ', unavailable, no bridge paired', 'warn');
+    }
+  }
+
+  function clearLog() {
+    logEl.innerHTML = '';
+    $('log-count').textContent = '0 lines';
+    log('log cleared');
+  }
+
+  function complete() {
+    var v = cmdInput.value.toLowerCase().trim();
+    if (!v) { return; }
+    var hits = COMPLETE.filter(function (name) { return name.indexOf(v) === 0 && name !== v; });
+    if (hits.length === 1) {
+      cmdInput.value = hits[0] + ' ';
+    } else if (hits.length > 1) {
+      log('complete: ' + hits.join(', '));
+    }
+  }
+
+  /* ---------- microphone ---------- */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var recog = null;
+  var listening = false;
+  var PLACEHOLDER = 'type a command, or tap MIC';
+
+  function setListening(on) {
+    listening = on;
+    var btn = $('mic-btn');
+    btn.classList.toggle('listening', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('mic-label').textContent = on ? 'LISTENING' : 'MIC';
+    cmdInput.placeholder = on ? 'listening, speak now' : PLACEHOLDER;
+  }
+
+  function micStop() {
+    if (recog && listening) {
+      try { recog.stop(); } catch (e) {}
+    }
+  }
+
+  function toggleMic() {
+    if (listening) {
+      micStop();
+      log('mic stopped');
+      return;
+    }
+    if (!SR) {
+      log('mic unavailable, this browser has no speech recognition', 'warn');
+      return;
+    }
+    if (!navigator.onLine) {
+      log('mic needs a connection, the browser reports offline', 'warn');
+      return;
+    }
+    try {
+      recog = new SR();
+    } catch (e) {
+      log('mic unavailable, speech recognition would not start', 'warn');
+      return;
+    }
+    recog.lang = navigator.language || 'en-IN';
+    recog.continuous = false;
+    recog.interimResults = true;
+    recog.maxAlternatives = 1;
+
+    var answered = false;
+    var heard = false;
+    var errored = false;
+
+    recog.onstart = function () {
+      answered = true;
+      setListening(true);
+      log('mic listening, speak now');
+    };
+
+    recog.onresult = function (event) {
+      var text = '';
+      for (var i = event.resultIndex; i < event.results.length; i++) {
+        text += event.results[i][0].transcript;
+      }
+      text = text.trim();
+      if (!text) { return; }
+      heard = true;
+      cmdInput.value = text;
+      var last = event.results[event.results.length - 1];
+      if (last && last.isFinal) {
+        cmdInput.value = '';
+        run(text, 'voice');
+      }
+    };
+
+    recog.onerror = function (event) {
+      var code = event.error;
+      answered = true;
+      errored = true;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        log('mic blocked, microphone permission was denied', 'warn');
+      } else if (code === 'no-speech') {
+        log('mic heard nothing, try again', 'warn');
+      } else if (code === 'audio-capture') {
+        log('mic unavailable, no microphone was found', 'warn');
+      } else if (code === 'network') {
+        log(navigator.onLine ? 'mic could not reach the speech service' : 'mic needs a connection, the browser reports offline', 'warn');
+      } else if (code !== 'aborted') {
+        log('mic error, ' + code, 'warn');
+      }
+    };
+
+    recog.onend = function () {
+      setListening(false);
+      if (!heard && !errored) {
+        log('mic stopped, nothing was heard', 'warn');
+      }
+    };
+
+    try {
+      recog.start();
+    } catch (e) {
+      setListening(false);
+      log('mic unavailable, speech recognition would not start', 'warn');
+      return;
+    }
+
+    setTimeout(function () {
+      if (!answered) {
+        setListening(false);
+        log('mic did not start, the browser gave no answer, tap MIC again', 'warn');
+      }
+    }, 4000);
+  }
+
+  $('mic-btn').addEventListener('click', toggleMic);
+
+  cmdForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    run(cmdInput.value, 'typed');
+    cmdInput.value = '';
+  });
+
+  cmdInput.addEventListener('keydown', function (event) {
+    if (listening) { micStop(); }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      run(cmdInput.value, 'typed');
+      cmdInput.value = '';
+      return;
+    }
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      complete();
+      return;
+    }
+    if (event.key === 'Escape') {
+      cmdInput.value = '';
+      cmdHistoryAt = -1;
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!cmdHistory.length) { return; }
+      if (cmdHistoryAt === -1) { cmdHistoryAt = cmdHistory.length - 1; }
+      else if (cmdHistoryAt > 0) { cmdHistoryAt--; }
+      cmdInput.value = cmdHistory[cmdHistoryAt];
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (cmdHistoryAt === -1) { return; }
+      cmdHistoryAt++;
+      if (cmdHistoryAt >= cmdHistory.length) {
+        cmdHistoryAt = -1;
+        cmdInput.value = '';
+      } else {
+        cmdInput.value = cmdHistory[cmdHistoryAt];
+      }
+    }
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'l' || event.key === 'L')) {
+      event.preventDefault();
+      clearLog();
+    }
+  });
+
   /* ---------- boot ---------- */
   setOnline(navigator.onLine);
   tickClock();
   setInterval(tickClock, 100);
 
   readEnvironment();
-  log('boot home-console b2026.12.22-a, static preview');
-  log('boot <span class="v">' + $('nav').textContent + '</span> from navigation start, dom ready');
-  log('viewport <span class="v">' + window.innerWidth + 'x' + window.innerHeight + '</span> @' + (window.devicePixelRatio || 1) + 'x');
-  log('devices 0 of 5 reporting, no bridge paired');
+  readIp();
+  log('boot home-console ' + BUILD + ', one file, no dependencies');
+  log('boot <span class="v">' + $('nav').textContent + '</span> from navigation start');
+  log('host <span class="v">' + esc(HOST) + '</span>, viewport <span class="v">' + window.innerWidth + 'x' + window.innerHeight + '</span> @' + (window.devicePixelRatio || 1) + 'x');
+  log('bridge, none paired, device and Mac commands will say so');
+  log('commands ready, type <span class="v">help</span>');
 
   requestAnimationFrame(frame);
   setTimeout(function () {
