@@ -430,7 +430,7 @@
       <div class="edge">COMMAND</div><div class="edge edge-r" id="cmd-mode">NO BRIDGE</div>
       <form class="cmd-row" id="cmd-form" autocomplete="off">
         <span class="cmd-caret" aria-hidden="true">&gt;</span>
-        <input class="cmd-input" id="cmd-input" type="text" placeholder="type a command, or tap MIC" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <input class="cmd-input" id="cmd-input" type="text" placeholder="ask a question, or type a command" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
         <button type="button" class="mic-btn" id="mic-btn" aria-pressed="false" aria-label="Voice input">
           <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"></rect><path d="M3.5 7.5v.5a4.5 4.5 0 0 0 9 0v-.5"></path><path d="M8 12.5V15"></path><path d="M5.5 15h5"></path></svg>
           <span class="blink" aria-hidden="true"></span>
@@ -588,6 +588,7 @@
     while (logEl.children.length > 80) { logEl.removeChild(logEl.firstChild); }
     if (nearBottom) { logEl.scrollTop = logEl.scrollHeight; }
     $('log-count').textContent = logEl.children.length + ' lines';
+    return line;
   }
 
   function setRow(id, text, cls, title) {
@@ -939,7 +940,9 @@
   function run(raw, source) {
     var line = String(raw == null ? '' : raw).trim();
     if (!line) { return; }
-    log('<span class="v">' + (source === 'voice' ? 'voice' : 'cmd') + '</span> ' + esc(line));
+    if (awaitingPass) { takePass(line); return; }
+    var label = source === 'voice' ? 'voice' : (source === 'loose' ? 'matched' : (source === 'ai' ? 'ai matched' : 'cmd'));
+    log('<span class="v">' + label + '</span> ' + esc(line));
     cmdHistory.push(line);
     if (cmdHistory.length > 40) { cmdHistory.shift(); }
     cmdHistoryAt = -1;
@@ -969,7 +972,10 @@
     var mac = findMac(head);
     if (mac) { runMac(mac, rest, line); return; }
 
-    log('unknown command ' + esc(line) + ', type help for the list', 'warn');
+    var loose = matchLoose(line);
+    if (loose) { run(loose, 'loose'); return; }
+
+    ask(line);
   }
 
   function runDevice(device, action) {
@@ -999,6 +1005,8 @@
     log('devices: tv on, tv off, lights on, ac on, purifier on, camera state');
     log('mac: open APP, volume up or down or mute, music play or pause or next, project, find NAME, today, note TEXT, message CONTACT TEXT, lock, screenshot');
     log('the eight Mac commands are planned, the bridge that runs them is not paired yet');
+    log('ask: type any question and the console answers it, like a chatbot');
+    log('questions are locked, the passcode is asked once per session');
   }
 
   function showStatus() {
@@ -1031,11 +1039,247 @@
     }
   }
 
+
+
+  /* ---------- loose matching, before the model ---------- */
+  var STOP = ['the', 'a', 'an', 'my', 'our', 'please', 'jarvis', 'now', 'for', 'me', 'to', 'of', 'and', 'in', 'at', 'it', 'is', 'are', 'was', 'were', 'be', 'you', 'your', 'can', 'could', 'would', 'will', 'shall', 'should', 'just', 'quick', 'quickly', 'there', 'this', 'that', 'what', 'whats', 'how', 'do', 'does', 'did', 'so', 'then', 'all', 'hey', 'ok', 'okay', 'some', 'any', 'right', 'kindly'];
+
+  function words(line) {
+    return String(line == null ? '' : line).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w; });
+  }
+
+  function hasWord(list, w) {
+    for (var i = 0; i < w.length; i++) { if (list.indexOf(w[i]) !== -1) { return true; } }
+    return false;
+  }
+
+  function afterWord(w, index) {
+    return w.slice(index + 1).filter(function (x) { return STOP.indexOf(x) === -1; });
+  }
+
+  function matchLoose(line) {
+    var w = words(line);
+    if (!w.length) { return ''; }
+
+    var act = '';
+    if (hasWord(['next', 'skip'], w)) { act = 'next'; }
+    else if (hasWord(['pause', 'stop'], w)) { act = 'pause'; }
+    else if (hasWord(['play', 'resume', 'unpause'], w)) { act = 'play'; }
+    else if (hasWord(['mute', 'silence'], w)) { act = 'mute'; }
+    else if (hasWord(['louder', 'up', 'increase'], w)) { act = 'up'; }
+    else if (hasWord(['quieter', 'down', 'lower', 'decrease'], w)) { act = 'down'; }
+
+    // a device word plus an action word
+    var dev = null;
+    for (var i = 0; i < w.length && !dev; i++) {
+      for (var d = 0; d < DEVICES.length; d++) {
+        if (DEVICES[d].keys.indexOf(w[i]) !== -1) { dev = DEVICES[d]; break; }
+      }
+    }
+    if (dev) {
+      if (hasWord(['on'], w)) { return dev.keys[0] + ' on'; }
+      if (hasWord(['off'], w)) { return dev.keys[0] + ' off'; }
+      if (hasWord(['toggle'], w)) { return dev.keys[0] + ' toggle'; }
+      if (hasWord(['state', 'status', 'check', 'doing', 'running'], w)) { return dev.keys[0] + ' state'; }
+    }
+
+    var oi = w.indexOf('open');
+    if (oi !== -1) {
+      var obj = afterWord(w, oi);
+      return obj.length ? 'open ' + obj[0] : 'open';
+    }
+
+    if (hasWord(['music', 'song', 'songs', 'track', 'playlist'], w) && act) {
+      if (act === 'up' || act === 'down' || act === 'mute') { return 'volume ' + act; }
+      return 'music ' + act;
+    }
+    if (hasWord(['volume', 'vol', 'sound'], w) && act) { return 'volume ' + act; }
+
+    if (hasWord(['project'], w)) { return 'project'; }
+
+    var fi = w.indexOf('find');
+    if (fi === -1) { fi = w.indexOf('search'); }
+    if (fi === -1) { fi = w.indexOf('locate'); }
+    if (fi !== -1) {
+      var target = afterWord(w, fi);
+      return target.length ? 'find ' + target.join(' ') : 'find';
+    }
+
+    if (hasWord(['calendar', 'agenda', 'schedule'], w)) { return 'today'; }
+    if (hasWord(['today'], w) && hasWord(['what', 'whats', 'on', 'anything', 'plan', 'plans', 'meeting', 'meetings', 'have', 'show'], w)) { return 'today'; }
+
+    if (hasWord(['note', 'notes'], w)) {
+      var ni = w.indexOf('note') !== -1 ? w.indexOf('note') : w.indexOf('notes');
+      var body = afterWord(w, ni);
+      return body.length ? 'note ' + body.join(' ') : 'note';
+    }
+    if (w.join(' ').indexOf('write this down') !== -1 || w.join(' ').indexOf('remember this') !== -1) {
+      return 'note';
+    }
+
+    var mi = w.indexOf('message');
+    if (mi === -1) { mi = w.indexOf('msg'); }
+    if (mi !== -1) {
+      var parts = afterWord(w, mi);
+      if (parts.length >= 2) { return 'message ' + parts.join(' '); }
+    }
+
+    if (hasWord(['lock'], w)) { return 'lock'; }
+    if (hasWord(['screenshot', 'screengrab', 'shot'], w)) { return 'screenshot'; }
+
+    if (hasWord(['status', 'state'], w)) { return 'status'; }
+    if (hasWord(['devices'], w)) { return 'devices'; }
+    if (hasWord(['ip'], w)) { return 'ip'; }
+    if (hasWord(['version'], w)) { return 'version'; }
+    if (hasWord(['ping'], w)) { return 'ping'; }
+    if (hasWord(['clear'], w)) { return 'clear'; }
+    if (hasWord(['mic', 'microphone'], w)) { return 'mic'; }
+    if (hasWord(['commands', 'command'], w)) { return 'help'; }
+    if (hasWord(['help'], w) && w.length <= 3) { return 'help'; }
+
+    return '';
+  }
+
+  function knownCommand(text) {
+    var w = words(text);
+    if (!w.length) { return false; }
+    var head = w[0];
+    if (['help', 'status', 'devices', 'device', 'ip', 'version', 'about', 'ping', 'clear', 'mic', 'voice'].indexOf(head) !== -1) { return true; }
+    if (findDevice(head) || findMac(head)) { return true; }
+    return false;
+  }
+
+  /* ---------- ask, the AI layer ---------- */
+  var PASS_KEY = 'home-console-pass';
+  var passCode = '';
+  var awaitingPass = false;
+  var heldQuestion = '';
+  var asking = false;
+
+  try { passCode = sessionStorage.getItem(PASS_KEY) || ''; } catch (e) { passCode = ''; }
+
+  function passSet(value) {
+    passCode = value || '';
+    try {
+      if (passCode) { sessionStorage.setItem(PASS_KEY, passCode); }
+      else { sessionStorage.removeItem(PASS_KEY); }
+    } catch (e) {}
+  }
+
+  function passPrompt(why) {
+    awaitingPass = true;
+    cmdInput.type = 'password';
+    cmdInput.placeholder = 'passcode, then ENTER';
+    cmdInput.value = '';
+    if (why) { log(why, 'warn'); }
+    log('questions are locked, type the passcode and press ENTER', 'warn');
+    try { cmdInput.focus(); } catch (e) {}
+  }
+
+  function takePass(value) {
+    awaitingPass = false;
+    cmdInput.type = 'text';
+    cmdInput.placeholder = PLACEHOLDER;
+    if (!value) {
+      awaitingPass = true;
+      cmdInput.type = 'password';
+      cmdInput.placeholder = 'passcode, then ENTER';
+      log('no passcode given, type it and press ENTER', 'warn');
+      return;
+    }
+    passSet(value);
+    log('passcode kept for this session');
+    var q = heldQuestion;
+    heldQuestion = '';
+    if (q) { send(q); }
+  }
+
+  function ask(text) {
+    if (!navigator.onLine) {
+      log('questions need a connection, the browser reports offline, the fixed commands still work', 'warn');
+      return;
+    }
+    if (asking) {
+      log('still answering the last question, one moment', 'warn');
+      return;
+    }
+    if (!passCode) {
+      heldQuestion = text;
+      passPrompt('');
+      return;
+    }
+    send(text);
+  }
+
+  function dropLine(el) {
+    if (el && el.parentNode) { el.parentNode.removeChild(el); }
+    $('log-count').textContent = logEl.children.length + ' lines';
+  }
+
+  function send(text) {
+    asking = true;
+    var started = Date.now();
+    var wait = log('<span class="v">ask</span> ' + esc(text) + ', <span class="v">thinking</span>');
+    var opts = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-console-pass': passCode },
+      body: JSON.stringify({ q: text })
+    };
+    fetch('/api/ask', opts)
+      .then(function (res) {
+        return res.text().then(function (raw) {
+          var body = null;
+          try { body = raw ? JSON.parse(raw) : null; } catch (e) { body = null; }
+          return { status: res.status, body: body, raw: raw };
+        });
+      })
+      .then(function (r) {
+        asking = false;
+        dropLine(wait);
+        var secs = ((Date.now() - started) / 1000).toFixed(1);
+        var body = r.body || {};
+        if (r.status === 200 && body.command && knownCommand(body.command)) {
+          var cmd = String(body.command).trim();
+          log('the model read that as <span class="v">' + esc(cmd) + '</span>, running it');
+          run(cmd, 'ai');
+          return;
+        }
+        if (r.status === 200 && body.answer) {
+          log(esc(body.answer) + ' <span class="v">' + secs + 's</span>');
+          return;
+        }
+        if (r.status === 401) {
+          passSet('');
+          heldQuestion = text;
+          passPrompt('passcode refused, type it again');
+          return;
+        }
+        if (r.status === 429) {
+          log('not answered, ' + esc(body.message || 'too many questions for now') + ', nothing was invented', 'warn');
+          return;
+        }
+        if (r.status === 503) {
+          log('not answered, ' + esc(body.message || 'the server is not set up for questions yet'), 'warn');
+          return;
+        }
+        if (r.status === 400) {
+          log('not answered, ' + esc(body.message || 'the question was not accepted'), 'warn');
+          return;
+        }
+        log('not answered, ' + esc(body.message || ('the server said status ' + r.status)) + ', nothing was invented', 'warn');
+      })
+      .catch(function () {
+        asking = false;
+        dropLine(wait);
+        log(navigator.onLine ? 'not answered, the console server could not be reached, try again' : 'not answered, the browser reports offline', 'warn');
+      });
+  }
+
   /* ---------- microphone ---------- */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var recog = null;
   var listening = false;
-  var PLACEHOLDER = 'type a command, or tap MIC';
+  var PLACEHOLDER = 'ask a question, or type a command';
 
   function setListening(on) {
     listening = on;
@@ -1210,6 +1454,7 @@
   log('host <span class="v">' + esc(HOST) + '</span>, viewport <span class="v">' + window.innerWidth + 'x' + window.innerHeight + '</span> @' + (window.devicePixelRatio || 1) + 'x');
   log('bridge, none paired, device and Mac commands will say so');
   log('commands ready, type <span class="v">help</span>');
+  log('questions ready, anything that is not a command goes to the model');
 
   requestAnimationFrame(frame);
   setTimeout(function () {
