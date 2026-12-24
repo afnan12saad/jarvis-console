@@ -1042,6 +1042,11 @@
     var line = String(raw == null ? '' : raw).trim();
     if (!line) { return; }
     if (awaitingPass) { takePass(line); return; }
+    if (!passCode && passShape(line) && !knownCommand(line)) {
+      passSet(line);
+      reply('passcode kept for this session', '', 'Passcode kept for this session.');
+      return;
+    }
     var label = source === 'voice' ? 'voice' : (source === 'loose' ? 'matched' : (source === 'ai' ? 'ai matched' : 'cmd'));
     log('<span class="v">' + label + '</span> ' + esc(line));
     cmdHistory.push(line);
@@ -1281,6 +1286,10 @@
     } catch (e) {}
   }
 
+  function passShape(line) {
+    return /^[A-Za-z0-9._-]{6,20}$/.test(line) && /[A-Za-z]/.test(line) && /[0-9]/.test(line);
+  }
+
   function passPrompt(why) {
     awaitingPass = true;
     cmdInput.type = 'password';
@@ -1303,11 +1312,17 @@
       reply('no passcode given, type it and press ENTER', 'warn', 'No passcode given. Type it and press enter.');
       return;
     }
+    if (knownCommand(value)) {
+      log('the console is still locked, that ran as a command, ask a question when you are ready');
+      awaitingPass = false;
+      run(value, 'typed');
+      return;
+    }
     passSet(value);
     reply('unlocked, the passcode is kept for this session', '', 'Unlocked.');
     var q = heldQuestion;
     heldQuestion = '';
-    if (q) { send(q); }
+    if (q && q.toLowerCase() !== String(value).toLowerCase()) { send(q); }
   }
 
   function ask(text) {
