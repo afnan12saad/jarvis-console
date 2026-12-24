@@ -978,7 +978,7 @@
     if (loose) { run(loose, 'loose'); return; }
 
     if (source === 'voice') {
-      say('no command matched that, nothing was run', 'warn');
+      say('no command matched that, nothing was run', 'warn', 'low');
     }
     ask(line);
   }
@@ -993,7 +993,7 @@
       log(device.name + ' ' + esc(act) + ', only on, off or state make sense', 'warn');
       return;
     }
-    say(device.name + ' ' + act + ', recognised, not run, no device is connected yet', 'warn');
+    say(device.name + ' ' + act + ', recognised, not run, no device is connected yet', 'warn', 'low');
   }
 
   function runMac(cmd, rest, line) {
@@ -1002,7 +1002,7 @@
       log(esc(said) + ', ' + cmd.usage + ' is the shape, ' + cmd.needs + ' and none is paired, nothing was sent', 'warn');
       return;
     }
-    say(esc(said) + ', recognised, not run, ' + cmd.needs + ', and no bridge is paired', 'warn');
+    say(esc(said) + ', recognised, not run, ' + cmd.needs + ', and no bridge is paired', 'warn', 'low');
   }
 
   function showHelp() {
@@ -1424,7 +1424,7 @@
   var spkOn = true;
   var voicePick = '';
   var voiceList = [];
-  var voiceTold = false;
+  var voiceTold = '';
 
   try { spkOn = localStorage.getItem(SPK_KEY) !== '0'; } catch (e) { spkOn = true; }
   try { voicePick = localStorage.getItem(VOICE_KEY) || ''; } catch (e) { voicePick = ''; }
@@ -1438,9 +1438,10 @@
     else if (lang.indexOf('en-us') === 0) { s += 20; }
     else if (lang.indexOf('en') === 0) { s += 10; }
     else { s -= 40; }
-    if (/google uk english male|daniel|george|arthur|oliver|rishi|thomas|james|ryan|guy/i.test(name)) { s += 18; }
-    if (/male/i.test(name)) { s += 6; }
-    if (/female|samantha|karen|moira|tessa|victoria|zira|susan|fiona|serena|kate|sonia|libby|hazel/i.test(name)) { s -= 12; }
+    var female = /female|samantha|karen|moira|tessa|victoria|zira|susan|fiona|serena|kate|sonia|libby|hazel|aria|jenny|michelle|emma/i.test(name);
+    var male = /daniel|george|arthur|oliver|rishi|thomas|james|ryan|guy|alex|fred|aaron|eddy|reed|david|mark|tom/i.test(name) || (!female && /male/i.test(name));
+    if (female) { s -= 30; }
+    else if (male) { s += 25; }
     return s;
   }
 
@@ -1461,8 +1462,15 @@
     return voiceList.length ? voiceList[0] : null;
   }
 
-  function speak(text) {
+  var TONES = {
+    neutral: { rate: 0.85, pitch: 0.7 },
+    good: { rate: 0.92, pitch: 0.82 },
+    low: { rate: 0.78, pitch: 0.6 }
+  };
+
+  function speak(text, tone) {
     if (!synth || !spkOn) { return; }
+    var profile = TONES[tone] || TONES.neutral;
     var said = String(text || '').replace(/\s+/g, ' ').trim();
     if (!said) { return; }
     if (said.length > 600) { said = said.slice(0, 600); }
@@ -1471,8 +1479,8 @@
       var u = new SpeechSynthesisUtterance(said);
       var v = currentVoice();
       if (v) { u.voice = v; u.lang = v.lang; }
-      u.rate = 0.85;
-      u.pitch = 0.7;
+      u.rate = profile.rate;
+      u.pitch = profile.pitch;
       u.volume = 1;
       synth.speak(u);
     } catch (e) {}
@@ -1482,19 +1490,21 @@
     return String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  function say(html, cls) {
+  function say(html, cls, tone) {
     log(html, cls);
-    speak(plain(html));
+    speak(plain(html), tone);
   }
 
   window.consoleSpeak = speak;
 
   function announceVoice() {
-    if (!synth || voiceTold) { return; }
+    if (!synth) { return; }
     voiceSort();
     var v = currentVoice();
     if (!v) { return; }
-    voiceTold = true;
+    var key = (v.voiceURI || v.name) + '|' + v.lang;
+    if (key === voiceTold) { return; }
+    voiceTold = key;
     log('voice <span class="v">' + esc(v.name || 'default') + '</span> ' + esc(v.lang || '') + ', slow and low');
   }
 
