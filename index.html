@@ -977,6 +977,9 @@
     var loose = matchLoose(line);
     if (loose) { run(loose, 'loose'); return; }
 
+    if (source === 'voice') {
+      say('no command matched that, nothing was run', 'warn');
+    }
     ask(line);
   }
 
@@ -990,7 +993,7 @@
       log(device.name + ' ' + esc(act) + ', only on, off or state make sense', 'warn');
       return;
     }
-    log(device.name + ' ' + act + ', no device is connected yet, nothing was sent', 'warn');
+    say(device.name + ' ' + act + ', recognised, not run, no device is connected yet', 'warn');
   }
 
   function runMac(cmd, rest, line) {
@@ -999,7 +1002,7 @@
       log(esc(said) + ', ' + cmd.usage + ' is the shape, ' + cmd.needs + ' and none is paired, nothing was sent', 'warn');
       return;
     }
-    log(esc(said) + ', ' + cmd.needs + ', and no bridge is paired, so nothing was sent', 'warn');
+    say(esc(said) + ', recognised, not run, ' + cmd.needs + ', and no bridge is paired', 'warn');
   }
 
   function showHelp() {
@@ -1421,6 +1424,7 @@
   var spkOn = true;
   var voicePick = '';
   var voiceList = [];
+  var voiceTold = false;
 
   try { spkOn = localStorage.getItem(SPK_KEY) !== '0'; } catch (e) { spkOn = true; }
   try { voicePick = localStorage.getItem(VOICE_KEY) || ''; } catch (e) { voicePick = ''; }
@@ -1467,11 +1471,31 @@
       var u = new SpeechSynthesisUtterance(said);
       var v = currentVoice();
       if (v) { u.voice = v; u.lang = v.lang; }
-      u.rate = 0.88;
-      u.pitch = 0.9;
+      u.rate = 0.85;
+      u.pitch = 0.7;
       u.volume = 1;
       synth.speak(u);
     } catch (e) {}
+  }
+
+  function plain(text) {
+    return String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function say(html, cls) {
+    log(html, cls);
+    speak(plain(html));
+  }
+
+  window.consoleSpeak = speak;
+
+  function announceVoice() {
+    if (!synth || voiceTold) { return; }
+    voiceSort();
+    var v = currentVoice();
+    if (!v) { return; }
+    voiceTold = true;
+    log('voice <span class="v">' + esc(v.name || 'default') + '</span> ' + esc(v.lang || '') + ', slow and low');
   }
 
   function spkLabel() {
@@ -1505,7 +1529,7 @@
     speak('At your service.');
   }
 
-  if (synth) { synth.onvoiceschanged = voiceSort; voiceSort(); }
+  if (synth) { synth.onvoiceschanged = function () { voiceSort(); announceVoice(); }; voiceSort(); announceVoice(); }
   $('spk-btn').addEventListener('click', toggleSpk);
   $('voice-btn').addEventListener('click', cycleVoice);
   spkLabel();
