@@ -1602,7 +1602,7 @@
   log('bridge, none paired, device and Mac commands will say so');
   log('commands ready, type <span class="v">help</span>');
   log('questions ready, anything that is not a command goes to the model');
-  log('spoken answers ' + (speechOK ? (speechOn ? 'on' : 'muted') : 'unavailable in this browser') + ', the SPK button mutes them');
+  log('spoken answers ' + (speechOK ? (speechOn ? 'on, tap SPK to mute' : 'muted, tap SPK to turn them back on') : 'unavailable in this browser'));
 
   requestAnimationFrame(frame);
   setTimeout(function () {
