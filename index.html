@@ -1205,8 +1205,9 @@
     var q = heldQuestion;
     heldQuestion = '';
     if (spoken) { log('voice heard a passcode, checking it'); }
+    else { log('passcode kept for this session'); }
     if (!q) {
-      log(spoken ? 'spoken passcode kept for this session, the next question checks it' : 'passcode kept for this session');
+      if (spoken) { log('spoken passcode kept for this session, the next question checks it'); }
       return;
     }
     send(q, spoken);
