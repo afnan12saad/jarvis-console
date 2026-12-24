@@ -400,6 +400,87 @@
     *{transition:none!important; animation:none!important}
   }
 </style>
+<style id="ambience">
+  /* One palette, warm amber on true black. The core is the brightest thing here. */
+  :root{
+    --bg:#000000;
+    --panel:#000000;
+    --panel-2:#0A0603;
+    --line:rgba(255,178,90,.16);
+    --line-2:rgba(255,178,90,.34);
+    --text:#F3E7D2;
+    --label:#A9855A;
+    --dim:#6B5433;
+    --cyan:#FFB25A;
+    --green:#FFD79A;
+    --amber:#C2853A;
+  }
+  body{
+    background:#000;
+    background-image:radial-gradient(circle at 50% 34%, rgba(255,150,40,.055) 0%, rgba(255,140,30,.02) 28%, transparent 58%);
+    background-repeat:no-repeat;
+  }
+  /* panels float: near-black, hairline edge, a breath of warm light */
+  .panel{
+    background:rgba(10,6,3,.55);
+    border-color:rgba(255,178,90,.17);
+    box-shadow:0 0 0 1px rgba(0,0,0,.6), 0 0 28px rgba(255,140,30,.035) inset;
+    backdrop-filter:blur(2px);
+  }
+  .panel:nth-of-type(even){transform:translateY(2px)}
+  .edge{color:#B08A54; background:#000}
+  .edge-r{color:var(--dim)}
+  .ln .m{color:#CBB08A}
+  .ln.warn .m{color:#9A7B52}
+  .ln .m .v{color:#FFC987}
+
+  /* the core */
+  .dial-wrap{max-width:320px; isolation:isolate}
+  @media (min-width:1080px){ .dial-wrap{max-width:392px} }
+  .dial-wrap::before{
+    content:""; position:absolute; inset:-16%; border-radius:50%; z-index:-2;
+    background:radial-gradient(circle at 50% 50%,
+      rgba(255,170,70,.22) 0%,
+      rgba(255,150,45,.11) 30%,
+      rgba(255,130,30,.035) 52%,
+      transparent 70%);
+  }
+  .dial-wrap::after{
+    content:""; position:absolute; inset:4%; border-radius:50%; z-index:-1;
+    background:repeating-conic-gradient(from 0deg,
+      rgba(255,196,120,.34) 0deg .3deg,
+      transparent .3deg 7.2deg);
+    -webkit-mask:radial-gradient(circle, transparent 56%, #000 58%, #000 95%, transparent 97%);
+    mask:radial-gradient(circle, transparent 56%, #000 58%, #000 95%, transparent 97%);
+    opacity:.62;
+  }
+  .dial .ring-outer{stroke:rgba(255,178,90,.30); stroke-width:1}
+  .dial .ring-inner{stroke:rgba(255,178,90,.20); stroke-width:1}
+  .dial .ring-mid{stroke:rgba(255,178,90,.13); stroke-width:1}
+  .dial .tick{stroke:rgba(255,178,90,.26); stroke-width:1}
+  .dial .tick.major{stroke:rgba(255,196,120,.85); stroke-width:1.6}
+  .dial .arc-track{stroke:rgba(255,178,90,.10); stroke-width:2.5}
+  .dial .arc{stroke:#FFC172; filter:drop-shadow(0 0 5px rgba(255,160,60,.65))}
+  .dial-time{color:#FFF3DF; text-shadow:0 0 18px rgba(255,150,50,.35)}
+  .dial-up b{color:#FFC987}
+  .dial-center::before{
+    content:""; position:absolute; width:52%; height:52%; border-radius:50%; z-index:-1;
+    background:radial-gradient(circle, rgba(255,170,70,.16) 0%, rgba(255,150,50,.05) 45%, transparent 70%);
+  }
+
+  /* controls: rounded, not pills, warm on hover */
+  button{border-radius:8px; background:#0A0603; border-color:rgba(255,178,90,.18); color:#A9855A}
+  button:hover{color:#FFD79A; border-color:rgba(255,178,90,.42)}
+  button:focus-visible{outline:2px solid #FFB25A; outline-offset:2px}
+  .cmd-input{background:transparent; color:#F3E7D2}
+  .cmd-input::placeholder{color:#6B5330}
+  .mic-btn.listening{color:#100A04; background:#FFB25A; border-color:#FFB25A}
+  .led.green{background:#FFD79A; box-shadow:0 0 7px rgba(255,190,110,.75)}
+  .led.amber{background:#B47A34; box-shadow:0 0 6px rgba(200,130,50,.45)}
+  .led.cyan{background:#FFC172; box-shadow:0 0 7px rgba(255,180,90,.7)}
+  .led.off{background:#2A1F12; box-shadow:none}
+  ::selection{background:rgba(255,178,90,.25)}
+</style>
 </head>
 <body>
 <main class="app">
@@ -480,6 +561,7 @@
             <circle class="arc-track" cx="120" cy="120" r="104"></circle>
             <circle class="arc" id="sec-arc" cx="120" cy="120" r="104" transform="rotate(-90 120 120)"></circle>
             <circle class="ring ring-inner" cx="120" cy="120" r="88"></circle>
+            <circle class="ring ring-mid" cx="120" cy="120" r="66"></circle>
             <g id="ticks"></g>
           </svg>
           <div class="dial-center">
@@ -496,7 +578,7 @@
       <div class="duo">
         <section class="panel" aria-label="Frame rate">
           <div class="edge">FRAME RATE</div><div class="edge edge-r">FPS</div>
-          <div class="big"><span id="fps-now">0</span><span class="u">fps</span></div>
+          <div class="big"><span id="fps-now">&mdash;</span><span class="u" id="fps-unit"></span></div>
           <svg class="spark" id="fps-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
             <line class="base" x1="0" y1="29" x2="100" y2="29"></line>
             <polyline class="line" id="fps-line" points=""></polyline>
@@ -640,16 +722,32 @@
   }
 
   /* ---------- frame rate ---------- */
+  var framesSeen = 0;
+
   function frame() {
     frames++;
+    framesSeen++;
     requestAnimationFrame(frame);
   }
 
+  var fpsBoot = true;
+
   function sampleFps() {
-    fpsSamples.push(frames);
-    if (fpsSamples.length > 60) { fpsSamples.shift(); }
+    var drew = frames;
     frames = 0;
-    $('fps-now').textContent = fpsSamples[fpsSamples.length - 1];
+    // The first second is the page booting, not a frame rate.
+    if (fpsBoot) { fpsBoot = false; return; }
+    if (!drew) {
+      // No frames were drawn in the last second. That is a state, not a rate,
+      // so show a dash rather than a zero that reads like a broken panel.
+      $('fps-now').textContent = '\u2014';
+      $('fps-unit').textContent = '';
+      return;
+    }
+    fpsSamples.push(drew);
+    if (fpsSamples.length > 60) { fpsSamples.shift(); }
+    $('fps-now').textContent = drew;
+    $('fps-unit').textContent = 'fps';
     var min = Math.min.apply(null, fpsSamples);
     var max = Math.max.apply(null, fpsSamples);
     $('fps-min').textContent = min;
