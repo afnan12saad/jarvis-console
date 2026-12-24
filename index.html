@@ -374,16 +374,10 @@
   }
   .cmd-input::placeholder{color:var(--dim); letter-spacing:.02em}
   .cmd-input:focus{outline:none; border-color:var(--line-2); box-shadow:inset 0 0 0 1px rgba(79,216,232,.22)}
-  .mic-btn,.spk-btn{display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:8px 10px; border-radius:8px; flex:0 0 auto}
-  .spk-btn{min-width:66px}
-  .mic-btn svg,.spk-btn svg{width:12px; height:12px; display:block}
+  .mic-btn{display:inline-flex; align-items:center; gap:5px; padding:8px 10px; border-radius:8px; flex:0 0 auto}
+  .mic-btn svg{width:12px; height:12px; display:block}
   .mic-btn svg rect{fill:currentColor; stroke:none}
   .mic-btn svg path{fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round}
-  .spk-btn svg path{fill:none; stroke:currentColor; stroke-width:1.3; stroke-linejoin:round; stroke-linecap:round}
-  .spk-btn svg path.cone{fill:currentColor; stroke:none}
-  .spk-btn.muted{color:var(--dim); background:transparent}
-  .spk-btn.muted svg{opacity:.4}
-  .spk-btn:disabled{opacity:.4; cursor:not-allowed}
   .mic-btn .blink{display:none; width:5px; height:5px; border-radius:50%; background:#04181C}
   .mic-btn.listening{color:#04181C; background:var(--cyan); border-color:var(--cyan)}
   .mic-btn.listening .blink{display:inline-block; animation:blink 1s steps(1,end) infinite}
@@ -414,7 +408,7 @@
     <div class="brand">
       <span class="led green" id="hdr-led" aria-hidden="true"></span>
       <span class="title">HOME CONSOLE</span>
-      <span class="build">b2026.12.24-a</span>
+      <span class="build">b2026.12.23-a</span>
     </div>
     <div class="hdr-right">
       <span class="hdr-meta">
@@ -442,10 +436,6 @@
           <span class="blink" aria-hidden="true"></span>
           <span id="mic-label">MIC</span>
         </button>
-        <button type="button" class="spk-btn" id="spk-btn" aria-pressed="true" aria-label="Spoken answers" title="spoken answers on, tap to mute">
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="cone" d="M2.6 6.1h2.2L8 3.2v9.6L4.8 9.9H2.6z"></path><path d="M10.5 5.7a3.4 3.4 0 0 1 0 4.6"></path><path d="M12.3 3.9a6 6 0 0 1 0 8.2"></path></svg>
-          <span id="spk-label">SPK</span>
-        </button>
       </form>
       <div class="cmd-strip">
         <span><b>ENTER</b> run</span>
@@ -454,7 +444,6 @@
         <span><b>ESC</b> clear</span>
         <span><b>CTRL+L</b> clear log</span>
         <span><b>MIC</b> voice</span>
-        <span><b>SPK</b> mute</span>
         <span><b>HELP</b> commands</span>
       </div>
     </section>
@@ -539,6 +528,8 @@
       <div class="log" id="log" role="log" aria-live="off"></div>
       <div class="log-foot">
         <span class="count" id="log-count">0 lines</span>
+        <button type="button" id="spk-btn" aria-pressed="true">SPK</button>
+        <button type="button" id="voice-btn">VOICE</button>
         <button type="button" id="ping-btn">Ping</button>
         <button type="button" id="clear-btn">Clear</button>
       </div>
@@ -608,97 +599,6 @@
     el.textContent = text;
     el.className = 'v' + (cls ? ' ' + cls : '');
     if (title) { el.title = title; } else { el.removeAttribute('title'); }
-  }
-
-  /* ---------- spoken answers ---------- */
-  var speechOK = typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
-  var voice = null;
-  var speechOn = true;
-  var SPK_KEY = 'home-console-speech';
-
-  try { speechOn = localStorage.getItem(SPK_KEY) !== 'off'; } catch (e) { speechOn = true; }
-
-  function pickVoice() {
-    if (!speechOK) { return null; }
-    var list = [];
-    try { list = speechSynthesis.getVoices() || []; } catch (e) { list = []; }
-    if (!list.length) { return null; }
-    var want = [/^en[-_]IN/i, /^en[-_]GB/i, /^en[-_]US/i, /^en/i];
-    for (var i = 0; i < want.length; i++) {
-      var local = null, any = null;
-      for (var j = 0; j < list.length; j++) {
-        if (want[i].test(list[j].lang || '')) {
-          if (!local && list[j].localService) { local = list[j]; }
-          if (!any) { any = list[j]; }
-        }
-      }
-      if (local || any) { return local || any; }
-    }
-    return list[0];
-  }
-
-  function strip(html) {
-    return String(html == null ? '' : html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-
-  function say(plain) {
-    if (!speechOK || !speechOn) { return; }
-    var text = strip(plain);
-    if (!text) { return; }
-    try {
-      if (!voice) { voice = pickVoice(); }
-      var u = new SpeechSynthesisUtterance(text);
-      if (voice) { u.voice = voice; u.lang = voice.lang; }
-      u.rate = 0.92;
-      u.pitch = 1;
-      u.volume = 1;
-      speechSynthesis.speak(u);
-    } catch (e) {}
-  }
-
-  function reply(html, cls, plain) {
-    log(html, cls);
-    say(plain === undefined ? html : plain);
-  }
-
-  function paintSpeech() {
-    var btn = $('spk-btn');
-    if (!btn) { return; }
-    btn.classList.toggle('muted', !speechOn);
-    btn.setAttribute('aria-pressed', speechOn ? 'true' : 'false');
-    $('spk-label').textContent = speechOn ? 'SPK' : 'MUTED';
-    btn.title = speechOn ? 'spoken answers on, tap to mute' : 'spoken answers muted, tap to unmute';
-    btn.disabled = !speechOK;
-  }
-
-  function setSpeech(on) {
-    speechOn = !!on;
-    try { localStorage.setItem(SPK_KEY, speechOn ? 'on' : 'off'); } catch (e) {}
-    if (!speechOn && speechOK) {
-      try { speechSynthesis.cancel(); } catch (e) {}
-    }
-    paintSpeech();
-    if (!speechOK) { log('speech unavailable, this browser has no speech synthesis', 'warn'); return; }
-    if (speechOn) {
-      reply('spoken answers on', '', 'Spoken answers on.');
-    } else {
-      log('spoken answers muted, every answer still shows in the log');
-    }
-  }
-
-  if (speechOK) {
-    try { speechSynthesis.addEventListener('voiceschanged', function () { voice = pickVoice(); }); } catch (e) {}
-  }
-
-  var speechUnlocked = false;
-  function unlockSpeech() {
-    if (!speechOK || speechUnlocked) { return; }
-    speechUnlocked = true;
-    try {
-      var u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      speechSynthesis.speak(u);
-    } catch (e) {}
   }
 
   /* ---------- dial ticks ---------- */
@@ -780,7 +680,6 @@
 
   /* ---------- latency ---------- */
   var pinging = false;
-  var pingWasOk = true;
 
   function ping(source) {
     if (pinging) { return; }
@@ -797,15 +696,11 @@
         $('rtt-min').textContent = Math.min.apply(null, rttSamples);
         setRow('r-rtt', rtt + ' ms', 'live');
         drawSpark('rtt-line', rttSamples, 0, Math.max(120, Math.max.apply(null, rttSamples)));
-        pingWasOk = true;
-        if (source === 'command' || source === 'manual') {
-          reply('ping <span class="v">' + rtt + ' ms</span> ' + res.status, '', 'ping ' + rtt + ' milliseconds');
-        }
+        log('ping <span class="v">' + rtt + ' ms</span> ' + res.status + ' ' + (source || 'auto'));
       })
       .catch(function () {
         setRow('r-rtt', 'failed', 'na');
-        if (pingWasOk) { reply('ping failed, no response from origin', 'warn', 'The origin did not answer.'); }
-        pingWasOk = false;
+        log('ping failed, no response from origin', 'warn');
       })
       .then(function () { pinging = false; });
   }
@@ -909,11 +804,17 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       setRow('r-viewport', window.innerWidth + ' x ' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x');
+      log('viewport.resize <span class="v">' + window.innerWidth + 'x' + window.innerHeight + '</span> @' + (window.devicePixelRatio || 1) + 'x');
     }, 250);
   });
 
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { ping('visible'); }
+    if (document.hidden) {
+      log('visibility.hidden, timers throttled');
+    } else {
+      log('visibility.visible, resyncing');
+      ping('visible');
+    }
   });
 
   $('ping-btn').addEventListener('click', function () { ping('manual'); });
@@ -950,7 +851,7 @@
   });
 
   /* ---------- header: host, edge ip ---------- */
-  var BUILD = 'b2026.12.24-a';
+  var BUILD = 'b2026.12.23-a';
   var HOST = location.protocol === 'file:' ? 'local file' : (location.host || 'unknown');
 
   $('hdr-host').textContent = HOST;
@@ -1041,12 +942,7 @@
   function run(raw, source) {
     var line = String(raw == null ? '' : raw).trim();
     if (!line) { return; }
-    if (awaitingPass) { takePass(line); return; }
-    if (!passCode && passShape(line) && !knownCommand(line)) {
-      passSet(line);
-      reply('passcode kept for this session', '', 'Passcode kept for this session.');
-      return;
-    }
+    if (awaitingPass) { takePass(line, source === 'voice' ? 'voice' : 'typed'); return; }
     var label = source === 'voice' ? 'voice' : (source === 'loose' ? 'matched' : (source === 'ai' ? 'ai matched' : 'cmd'));
     log('<span class="v">' + label + '</span> ' + esc(line));
     cmdHistory.push(line);
@@ -1061,20 +957,14 @@
     if (head === 'clear') { clearLog(); return; }
     if (head === 'ping') { ping('command'); return; }
     if (head === 'mic' || head === 'voice') { toggleMic(); return; }
-    if (head === 'speech' || head === 'sound') {
-      var arg = rest.trim().toLowerCase();
-      if (arg === 'on' || arg === 'off') { setSpeech(arg === 'on'); return; }
-      reply('spoken answers are ' + (speechOn ? 'on' : 'muted') + ', say speech on or speech off', '', 'Spoken answers are ' + (speechOn ? 'on' : 'muted') + '.');
-      return;
-    }
     if (head === 'status') { showStatus(); return; }
     if (head === 'devices' || head === 'device') { showDevices(); return; }
     if (head === 'ip') {
-      reply('ip <span class="v">' + esc($('hdr-ip').textContent) + '</span>, host <span class="v">' + esc(HOST) + '</span>', '', 'ip ' + $('hdr-ip').textContent + ', host ' + HOST);
+      log('ip <span class="v">' + esc($('hdr-ip').textContent) + '</span>, host <span class="v">' + esc(HOST) + '</span>');
       return;
     }
     if (head === 'version' || head === 'about') {
-      reply('home console ' + BUILD + ', one file, no dependencies', '', 'home console ' + BUILD + ', one file, no dependencies');
+      log('home console ' + BUILD + ', one file, no dependencies');
       return;
     }
 
@@ -1093,34 +983,34 @@
   function runDevice(device, action) {
     var act = action.trim();
     if (!act) {
-      reply(device.name + ', say on or off, for example ' + device.keys[0] + ' on', 'warn');
+      log(device.name + ', say on or off, for example ' + device.keys[0] + ' on', 'warn');
       return;
     }
     if (['on', 'off', 'state', 'toggle'].indexOf(act) === -1) {
-      reply(device.name + ' ' + esc(act) + ', only on, off or state make sense', 'warn');
+      log(device.name + ' ' + esc(act) + ', only on, off or state make sense', 'warn');
       return;
     }
-    reply(device.name + ' ' + act + ', no device is connected yet, nothing was sent', 'warn');
+    log(device.name + ' ' + act + ', no device is connected yet, nothing was sent', 'warn');
   }
 
   function runMac(cmd, rest, line) {
     var said = line.toLowerCase();
     if (!rest && (cmd.keys[0] === 'open' || cmd.keys[0] === 'find' || cmd.keys[0] === 'note' || cmd.keys[0] === 'message')) {
-      reply(esc(said) + ', ' + cmd.usage + ' is the shape, ' + cmd.needs + ' and none is paired, nothing was sent', 'warn');
+      log(esc(said) + ', ' + cmd.usage + ' is the shape, ' + cmd.needs + ' and none is paired, nothing was sent', 'warn');
       return;
     }
-    reply(esc(said) + ', ' + cmd.needs + ', and no bridge is paired, so nothing was sent', 'warn');
+    log(esc(said) + ', ' + cmd.needs + ', and no bridge is paired, so nothing was sent', 'warn');
   }
 
   function showHelp() {
-    log('session: help, status, devices, ip, version, ping, clear, mic, speech');
+    log('session: help, status, devices, ip, version, ping, clear, mic');
     log('devices: tv on, tv off, lights on, ac on, purifier on, camera state');
     log('mac: open APP, volume up or down or mute, music play or pause or next, project, find NAME, today, note TEXT, message CONTACT TEXT, lock, screenshot');
     log('the eight Mac commands are planned, the bridge that runs them is not paired yet');
     log('ask: type any question and the console answers it, like a chatbot');
-    log('speech on or speech off mutes the spoken answers, the SPK button does the same');
-    log('the console is locked until you type the passcode once');
-    say('Commands ready. Say help, status, devices, or ask a question.');
+    log('voice: tap MIC and speak, the passcode can be spoken too');
+    log('speaker: SPK mutes the voice, VOICE changes it, both stay on this device');
+    log('questions are locked, the passcode is asked once per session');
   }
 
   function showStatus() {
@@ -1128,14 +1018,12 @@
     log('up <span class="v">' + $('uptime').textContent + '</span>, ' + esc($('r-browser').textContent));
     log('viewport <span class="v">' + esc($('r-viewport').textContent) + '</span>, rtt <span class="v">' + esc($('r-rtt').textContent) + '</span>');
     log('devices 0 of 5 reporting, no bridge paired');
-    say('Host ' + HOST + '. Up ' + $('uptime').textContent + '. No bridge is paired, so 0 of 5 devices report.');
   }
 
   function showDevices() {
     for (var i = 0; i < DEVICES.length; i++) {
       log(DEVICES[i].name + ', unavailable, no bridge paired', 'warn');
     }
-    say('None of the five devices are connected yet, no bridge is paired.');
   }
 
   function clearLog() {
@@ -1176,10 +1064,6 @@
   function matchLoose(line) {
     var w = words(line);
     if (!w.length) { return ''; }
-
-    var said = ' ' + w.join(' ') + ' ';
-    if (/ (stop talking|be quiet|mute yourself|shut up|no talking) /.test(said)) { return 'speech off'; }
-    if (/ (start talking|talk again|unmute yourself|speak again|say it out loud) /.test(said)) { return 'speech on'; }
 
     var act = '';
     if (hasWord(['next', 'skip'], w)) { act = 'next'; }
@@ -1271,23 +1155,28 @@
 
   /* ---------- ask, the AI layer ---------- */
   var PASS_KEY = 'home-console-pass';
+  var PASS_SRC = 'home-console-pass-src';
   var passCode = '';
+  var passSource = 'typed';
   var awaitingPass = false;
   var heldQuestion = '';
   var asking = false;
 
   try { passCode = sessionStorage.getItem(PASS_KEY) || ''; } catch (e) { passCode = ''; }
+  try { passSource = sessionStorage.getItem(PASS_SRC) || 'typed'; } catch (e) { passSource = 'typed'; }
 
-  function passSet(value) {
+  function passSet(value, source) {
     passCode = value || '';
+    passSource = source === 'voice' ? 'voice' : 'typed';
     try {
-      if (passCode) { sessionStorage.setItem(PASS_KEY, passCode); }
-      else { sessionStorage.removeItem(PASS_KEY); }
+      if (passCode) {
+        sessionStorage.setItem(PASS_KEY, passCode);
+        sessionStorage.setItem(PASS_SRC, passSource);
+      } else {
+        sessionStorage.removeItem(PASS_KEY);
+        sessionStorage.removeItem(PASS_SRC);
+      }
     } catch (e) {}
-  }
-
-  function passShape(line) {
-    return /^[A-Za-z0-9._-]{6,20}$/.test(line) && /[A-Za-z]/.test(line) && /[0-9]/.test(line);
   }
 
   function passPrompt(why) {
@@ -1296,39 +1185,36 @@
     cmdInput.placeholder = 'passcode, then ENTER';
     cmdInput.value = '';
     if (why) { log(why, 'warn'); }
-    reply('the console is locked, type the passcode once and press ENTER', 'warn',
-      (why ? why + '. ' : '') + 'The console is locked. Type your passcode once, then press enter.');
+    log('questions are locked, type the passcode and press ENTER, or tap MIC and say it', 'warn');
     try { cmdInput.focus(); } catch (e) {}
   }
 
-  function takePass(value) {
+  function takePass(value, source) {
     awaitingPass = false;
     cmdInput.type = 'text';
     cmdInput.placeholder = PLACEHOLDER;
+    var spoken = source === 'voice';
     if (!value) {
       awaitingPass = true;
       cmdInput.type = 'password';
       cmdInput.placeholder = 'passcode, then ENTER';
-      reply('no passcode given, type it and press ENTER', 'warn', 'No passcode given. Type it and press enter.');
+      log('no passcode given, type it and press ENTER', 'warn');
       return;
     }
-    if (knownCommand(value)) {
-      log('the console is still locked, that ran as a command, ask a question when you are ready');
-      awaitingPass = false;
-      run(value, 'typed');
-      return;
-    }
-    passSet(value);
-    reply('unlocked, the passcode is kept for this session', '', 'Unlocked.');
+    passSet(value, spoken ? 'voice' : 'typed');
     var q = heldQuestion;
     heldQuestion = '';
-    if (q && q.toLowerCase() !== String(value).toLowerCase()) { send(q); }
+    if (spoken) { log('voice heard a passcode, checking it'); }
+    if (!q) {
+      log(spoken ? 'spoken passcode kept for this session, the next question checks it' : 'passcode kept for this session');
+      return;
+    }
+    send(q, spoken);
   }
 
   function ask(text) {
     if (!navigator.onLine) {
-      reply('questions need a connection, the browser reports offline, the fixed commands still work', 'warn',
-        'Questions need a connection. The browser reports offline, the fixed commands still work.');
+      log('questions need a connection, the browser reports offline, the fixed commands still work', 'warn');
       return;
     }
     if (asking) {
@@ -1348,13 +1234,13 @@
     $('log-count').textContent = logEl.children.length + ' lines';
   }
 
-  function send(text) {
+  function send(text, spoken) {
     asking = true;
     var started = Date.now();
     var wait = log('<span class="v">ask</span> ' + esc(text) + ', <span class="v">thinking</span>');
     var opts = {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-console-pass': passCode },
+      headers: { 'content-type': 'application/json', 'x-console-pass': passCode, 'x-console-src': passSource },
       body: JSON.stringify({ q: text })
     };
     fetch('/api/ask', opts)
@@ -1377,38 +1263,39 @@
           return;
         }
         if (r.status === 200 && body.answer) {
-          reply(esc(body.answer) + ' <span class="v">' + secs + 's</span>', '', body.answer);
+          log(esc(body.answer) + ' <span class="v">' + secs + 's</span>');
+          speak(body.answer);
           return;
         }
         if (r.status === 401) {
+          var wasSpoken = passSource === 'voice';
           passSet('');
           heldQuestion = text;
-          passPrompt('passcode refused, type it again');
+          if (wasSpoken) {
+            passPrompt('that spoken passcode did not match, say it again or type it, spoken tries are counted apart from typed ones');
+          } else {
+            passPrompt('passcode refused, type it again');
+          }
           return;
         }
         if (r.status === 429) {
-          reply('not answered, ' + esc(body.message || 'too many questions for now') + ', nothing was invented', 'warn',
-            'Not answered. ' + (body.message || 'Too many questions for now') + '. Nothing was invented.');
+          log('not answered, ' + esc(body.message || 'too many questions for now') + ', nothing was invented', 'warn');
           return;
         }
         if (r.status === 503) {
-          reply('not answered, ' + esc(body.message || 'the server is not set up for questions yet'), 'warn',
-            'Not answered. ' + (body.message || 'The server is not set up for questions yet') + '.');
+          log('not answered, ' + esc(body.message || 'the server is not set up for questions yet'), 'warn');
           return;
         }
         if (r.status === 400) {
-          reply('not answered, ' + esc(body.message || 'the question was not accepted'), 'warn',
-            'Not answered. ' + (body.message || 'The question was not accepted') + '.');
+          log('not answered, ' + esc(body.message || 'the question was not accepted'), 'warn');
           return;
         }
-        reply('not answered, ' + esc(body.message || ('the server said status ' + r.status)) + ', nothing was invented', 'warn',
-          'Not answered. ' + (body.message || ('The server said status ' + r.status)) + '. Nothing was invented.');
+        log('not answered, ' + esc(body.message || ('the server said status ' + r.status)) + ', nothing was invented', 'warn');
       })
       .catch(function () {
         asking = false;
         dropLine(wait);
-        reply(navigator.onLine ? 'not answered, the console server could not be reached, try again' : 'not answered, the browser reports offline', 'warn',
-          navigator.onLine ? 'Not answered. The console server could not be reached, try again.' : 'Not answered. The browser reports offline.');
+        log(navigator.onLine ? 'not answered, the console server could not be reached, try again' : 'not answered, the browser reports offline', 'warn');
       });
   }
 
@@ -1439,7 +1326,6 @@
       log('mic stopped');
       return;
     }
-    if (speechOK) { try { speechSynthesis.cancel(); } catch (e) {} }
     if (!SR) {
       log('mic unavailable, this browser has no speech recognition', 'warn');
       return;
@@ -1527,13 +1413,106 @@
 
   $('mic-btn').addEventListener('click', toggleMic);
 
-  $('spk-btn').addEventListener('click', function () {
-    unlockSpeech();
-    setSpeech(!speechOn);
-  });
+  /* ---------- spoken replies ---------- */
+  var synth = window.speechSynthesis || null;
+  var VOICE_KEY = 'home-console-voice';
+  var SPK_KEY = 'home-console-spk';
+  var spkOn = true;
+  var voicePick = '';
+  var voiceList = [];
 
-  document.addEventListener('pointerdown', unlockSpeech);
-  document.addEventListener('keydown', unlockSpeech);
+  try { spkOn = localStorage.getItem(SPK_KEY) !== '0'; } catch (e) { spkOn = true; }
+  try { voicePick = localStorage.getItem(VOICE_KEY) || ''; } catch (e) { voicePick = ''; }
+
+  function voiceScore(v) {
+    var lang = String(v.lang || '').toLowerCase();
+    var name = String(v.name || '');
+    var s = 0;
+    if (lang.indexOf('en-gb') === 0) { s += 60; }
+    else if (lang.indexOf('en-in') === 0) { s += 40; }
+    else if (lang.indexOf('en-us') === 0) { s += 20; }
+    else if (lang.indexOf('en') === 0) { s += 10; }
+    else { s -= 40; }
+    if (/google uk english male|daniel|george|arthur|oliver|rishi|thomas|james|ryan|guy/i.test(name)) { s += 18; }
+    if (/male/i.test(name)) { s += 6; }
+    if (/female|samantha|karen|moira|tessa|victoria|zira|susan|fiona|serena|kate|sonia|libby|hazel/i.test(name)) { s -= 12; }
+    return s;
+  }
+
+  function voiceSort() {
+    if (!synth) { return; }
+    voiceList = (synth.getVoices() || []).slice();
+    voiceList.sort(function (a, b) { return voiceScore(b) - voiceScore(a); });
+  }
+
+  function currentVoice() {
+    if (!synth) { return null; }
+    if (!voiceList.length) { voiceSort(); }
+    if (voicePick) {
+      for (var i = 0; i < voiceList.length; i++) {
+        if ((voiceList[i].voiceURI || voiceList[i].name) === voicePick) { return voiceList[i]; }
+      }
+    }
+    return voiceList.length ? voiceList[0] : null;
+  }
+
+  function speak(text) {
+    if (!synth || !spkOn) { return; }
+    var said = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!said) { return; }
+    if (said.length > 600) { said = said.slice(0, 600); }
+    try { synth.cancel(); } catch (e) {}
+    try {
+      var u = new SpeechSynthesisUtterance(said);
+      var v = currentVoice();
+      if (v) { u.voice = v; u.lang = v.lang; }
+      u.rate = 0.88;
+      u.pitch = 0.9;
+      u.volume = 1;
+      synth.speak(u);
+    } catch (e) {}
+  }
+
+  function spkLabel() {
+    var b = $('spk-btn');
+    if (!b) { return; }
+    b.textContent = spkOn ? 'SPK' : 'MUTED';
+    b.setAttribute('aria-pressed', spkOn ? 'true' : 'false');
+  }
+
+  function toggleSpk() {
+    spkOn = !spkOn;
+    try { localStorage.setItem(SPK_KEY, spkOn ? '1' : '0'); } catch (e) {}
+    if (!spkOn && synth) { try { synth.cancel(); } catch (e) {} }
+    spkLabel();
+    log(spkOn ? 'speaker on, answers are read aloud' : 'speaker muted, answers stay on screen');
+  }
+
+  function cycleVoice() {
+    if (!synth) { log('voice unavailable, this browser cannot speak', 'warn'); return; }
+    voiceSort();
+    if (!voiceList.length) { log('no voice is available in this browser yet, try again in a moment', 'warn'); return; }
+    var cur = currentVoice();
+    var at = -1;
+    for (var i = 0; i < voiceList.length; i++) {
+      if (cur && voiceList[i].voiceURI === cur.voiceURI) { at = i; }
+    }
+    var next = voiceList[(at + 1) % voiceList.length];
+    voicePick = next.voiceURI || next.name;
+    try { localStorage.setItem(VOICE_KEY, voicePick); } catch (e) {}
+    log('voice ' + esc(next.name || 'unknown') + ' <span class="v">' + esc(next.lang || '') + '</span>, saved on this device');
+    speak('At your service.');
+  }
+
+  if (synth) { synth.onvoiceschanged = voiceSort; voiceSort(); }
+  $('spk-btn').addEventListener('click', toggleSpk);
+  $('voice-btn').addEventListener('click', cycleVoice);
+  spkLabel();
+
+  window.addEventListener('console-hear', function (event) {
+    var said = event && event.detail ? String(event.detail) : '';
+    if (said) { run(said, 'voice'); }
+  });
 
   cmdForm.addEventListener('submit', function (event) {
     event.preventDefault();
@@ -1590,7 +1569,6 @@
 
   /* ---------- boot ---------- */
   setOnline(navigator.onLine);
-  paintSpeech();
   tickClock();
   setInterval(tickClock, 100);
 
@@ -1602,7 +1580,6 @@
   log('bridge, none paired, device and Mac commands will say so');
   log('commands ready, type <span class="v">help</span>');
   log('questions ready, anything that is not a command goes to the model');
-  log('spoken answers ' + (speechOK ? (speechOn ? 'on, tap SPK to mute' : 'muted, tap SPK to turn them back on') : 'unavailable in this browser'));
 
   requestAnimationFrame(frame);
   setTimeout(function () {
