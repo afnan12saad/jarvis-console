@@ -19,6 +19,7 @@ const SYSTEM = [
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ASKS = 40;
 const MAX_WRONG = 8;
+const MAX_WRONG_VOICE = 20;
 const seen = new Map();
 
 function json(body, status) {
@@ -29,6 +30,10 @@ function json(body, status) {
       'cache-control': 'no-store'
     }
   });
+}
+
+function norm(v) {
+  return String(v || '').toLowerCase().replace(/[\s\-_.,'"`!?;:()\[\]{}]/g, '');
 }
 
 function same(a, b) {
@@ -71,9 +76,11 @@ export async function onRequestPost(context) {
   const now = Date.now();
 
   let rec = seen.get(ip);
-  if (!rec) { rec = { asks: [], wrong: [] }; seen.set(ip, rec); }
+  if (!rec) { rec = { asks: [], wrong: [], wrongVoice: [] }; seen.set(ip, rec); }
+  if (!rec.wrongVoice) { rec.wrongVoice = []; }
   rec.asks = rec.asks.filter((t) => now - t < WINDOW_MS);
   rec.wrong = rec.wrong.filter((t) => now - t < WINDOW_MS);
+  rec.wrongVoice = rec.wrongVoice.filter((t) => now - t < WINDOW_MS);
 
   if (rec.wrong.length >= MAX_WRONG) {
     return json({ error: 'limited', message: 'too many wrong passcodes, wait a few minutes' }, 429);
@@ -88,8 +95,13 @@ export async function onRequestPost(context) {
   }
 
   const given = request.headers.get('x-console-pass') || '';
-  if (!same(given, expected)) {
-    rec.wrong.push(now);
+  const spoken = (request.headers.get('x-console-src') || '') === 'voice';
+  if (spoken && rec.wrongVoice.length >= MAX_WRONG_VOICE) {
+    return json({ error: 'limited', message: 'too many spoken tries, type the passcode or wait a few minutes' }, 429);
+  }
+  const ok = spoken ? (same(given, expected) || same(norm(given), norm(expected))) : same(given, expected);
+  if (!ok) {
+    if (spoken) { rec.wrongVoice.push(now); } else { rec.wrong.push(now); }
     return json({ error: 'passcode', message: 'wrong passcode' }, 401);
   }
 
