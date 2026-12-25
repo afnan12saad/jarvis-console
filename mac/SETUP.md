@@ -101,6 +101,25 @@ It installs Ollama (free, open source, no account, no card) with Homebrew when H
 - If the model is not running, or not pulled, the console says so out loud instead of staying quiet, and every command still works.
 - Nothing is sent anywhere. Ollama listens on 127.0.0.1 only.
 
+## One click, as an app
+
+    bash mac/install_jarvis_app.sh
+
+That builds Jarvis.app into /Applications (or ~/Applications when /Applications is not writable), gives it the console's own icon, and registers a login item so the bridge also starts, silently, when he logs in.
+
+- Double click Jarvis: the bridge starts in the background, no Terminal window opens, and http://localhost:8765 opens by itself.
+- If the bridge is already running, a double click just opens the console. It never starts a second one, so the "Address already in use" error cannot happen.
+- Nothing appears in the Dock or the menu bar. The app is a switch, not a window.
+- The bridge's own output and the app's notes go to ~/Library/Logs/Jarvis.log.
+
+Options: `--folder PATH` when the jarvis folder lives somewhere else, `--no-login` for the app without the login item.
+
+To undo all of it:
+
+    bash mac/install_jarvis_app.sh --remove
+
+That removes the app and the login item. The jarvis folder, config.json and everything downloaded stay where they are.
+
 ## The icon, if you want it in the Dock
 
 The bridge serves the console's own icon and manifest, so it installs like an app.
