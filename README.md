@@ -9,15 +9,20 @@ Two halves
 | The public console | `index.html` | The page live on Cloudflare Pages. Design and showcase: the clock, the telemetry, the command line, the event log. No devices attached. |
 | The Mac side | `mac/` | The bridge that drives the TV and the phone, plus the local copy of the console that talks to it. |
 
-Inside `mac/`: `start.sh` starts everything, `jarvis_bridge.py` is the bridge, `local.html` is the console page it serves at http://localhost:8765, `setup_jarvis_voice.sh` installs the offline voice, and `SETUP.md` has the one-time steps.
+Inside `mac/`: `start.sh` starts everything, `jarvis_bridge.py` is the bridge, `local.html` is the console page it serves at http://localhost:8765, `setup_jarvis_voice.sh` installs the offline voice once, and `SETUP.md` has the one-time steps.
 
-Three commands
+Set up, once
 
     git clone https://github.com/afnan12saad/jarvis-console.git
     cd jarvis-console
+    bash mac/setup_jarvis_voice.sh
     bash mac/start.sh
 
-Then open http://localhost:8765. To update later, `git pull` and run `bash mac/start.sh` again. Nothing leaves the Mac: no cloud, no account, no telemetry.
+The voice step comes first. `mac/setup_jarvis_voice.sh` downloads the offline voice model once, about 415 MB, free, no account, into ~/.jarvis/voice, and takes a few minutes. If you skip it, `bash mac/start.sh` still runs: the console falls back to the browser voice and says in the event log which voice it used.
+
+The first run of `bash mac/start.sh` also asks for the phone's lock PIN once, with the typing hidden, and writes it to config.json beside the scripts with owner-only permissions. Press Enter to skip that. A config that is already there is never overwritten.
+
+Then open http://localhost:8765. To update later, `git pull` then `bash mac/start.sh` again. Nothing leaves the Mac: no cloud, no account, no telemetry.
 
 The public page
 
