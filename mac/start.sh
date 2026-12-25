@@ -128,5 +128,9 @@ echo "starting. leave this window open. Ctrl-C stops it."
 echo "open http://localhost:8765 on this Mac, or http://<this-mac-ip>:8765 on the phone."
 echo
 sleep 1
-open "http://localhost:8765" >/dev/null 2>&1 &
+# The app sets JARVIS_NO_OPEN when it is starting the bridge itself (at login,
+# or before it opens the page once), so the browser is not opened twice.
+if [ "${JARVIS_NO_OPEN:-0}" != "1" ]; then
+  open "http://localhost:8765" >/dev/null 2>&1 &
+fi
 exec ./.venv/bin/python jarvis_bridge.py ${HOST:+--host "$HOST"}
