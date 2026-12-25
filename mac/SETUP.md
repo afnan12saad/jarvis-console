@@ -67,6 +67,40 @@ The bridge speaks Samsung's modern remote protocol, which is what a 2020 or late
 
 If the voice model is installed at ~/.jarvis/voice, the console speaks with it: the bridge runs it on the Mac, makes a wav, and the page plays it. Three tones, calm, dry and flat, and a " | " in the text is a real pause.
 
+The default voice is `bm_fable` from Kokoro-82M: British, level, a little quicker than the first version, with shorter gaps so it carries. To hear another one without reinstalling anything:
+
+    ~/.jarvis/voice/say.sh --voice bm_george "Good evening."
+    ~/.jarvis/voice/say.sh --voice am_michael "Good evening."
+    ~/.jarvis/voice/say.sh --voice am_puck "Good evening."
+
+The voices that ship with the model are bm_fable, bm_george, bm_lewis, bm_daniel, am_michael, am_puck, am_onyx and the rest of the Kokoro set. To change the default, set `JARVIS_VOICE` before running the bridge, or edit `BASE_VOICE` in `jarvis_say.py`.
+
 If it is not installed, or it fails, the page falls back to the browser's own voice and says so in the event log. It never pretends.
 
 Nothing about the voice needs the internet and no audio leaves the Mac.
+
+## The conversation, optional
+
+The console answers device commands on its own. Anything else it sends to a small model running on the Mac, prints the answer, and speaks it in the same voice.
+
+    bash mac/setup_jarvis_chat.sh          # asks first, then pulls about 2 GB
+    bash mac/setup_jarvis_chat.sh --small  # the 1.3 GB model instead
+    bash mac/setup_jarvis_chat.sh --yes    # no question
+
+It installs Ollama (free, open source, no account, no card) with Homebrew when Homebrew is there; without Homebrew it points you at the free app at https://ollama.com/download/mac, because there is no honest way to install a Mac app from a shell script. Then it starts the server, says how big the model is, asks, pulls it, and ends by asking the model one real question so you see it work.
+
+- The model is llama3.2:3b, about 2 GB, and it stays in ~/.ollama. Remove it with `ollama rm llama3.2:3b`.
+- Commands always come first. The console checks every device command before anything reaches the model, and the model cannot move a device: its words are spoken and logged, nothing else.
+- If the model is not running, or not pulled, the console says so out loud instead of staying quiet, and every command still works.
+- Nothing is sent anywhere. Ollama listens on 127.0.0.1 only.
+
+## The icon, if you want it in the Dock
+
+The bridge serves the console's own icon and manifest, so it installs like an app.
+
+Safari: open http://localhost:8765, click Share in the toolbar, then Add to Dock.
+Chrome: open it, then the install button at the right of the address bar, or menu, Cast Save and Share, Install page as app.
+
+The icon is black with the amber dial and one lit arc, drawn from the same palette as the page. Nothing to download and nothing to make by hand; the files come from the repo (`mac/icons/` and `mac/manifest.webmanifest`).
+
+One caveat: Safari keeps a web app to the address it was added from, so add it while the bridge is running at http://localhost:8765.
