@@ -6,7 +6,7 @@
 <title>Home Console</title>
 <meta name="theme-color" content="#05080A">
 <meta name="description" content="A home console built like a wall display: a real command line, a ringed clock, live browser telemetry, a timestamped event log, and device slots that stay unavailable until something is connected.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080A'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%234FD8E8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%234FD8E8'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000000'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23FFB25A' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23FFD79A'/%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#05080A;
@@ -481,6 +481,15 @@
   .led.off{background:#2A1F12; box-shadow:none}
   ::selection{background:rgba(255,178,90,.25)}
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<meta name="application-name" content="Jarvis">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style id="local-bridge-css">
   .tv-ctl{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px}
   .tv-ctl .sep{width:1px; height:15px; background:var(--line); margin:0 2px}
@@ -1096,6 +1105,10 @@
     var loose = matchLoose(line);
     if (loose) { run(loose, 'loose'); return; }
 
+    // Nothing matched a command. On the Mac bridge that means a question: the
+    // local model answers and the console speaks it. The public page has no
+    // jarvisLocal, so it keeps its own question path untouched.
+    if (window.jarvisLocal && window.jarvisLocal.ask) { window.jarvisLocal.ask(line, source); return; }
     if (source === 'voice') {
       say('no command matched that, nothing was run', 'warn', 'low');
     }
@@ -1972,6 +1985,40 @@
       if (a === 'toggle') { a = live ? 'off' : 'on'; }
       if (a === 'on') { post('/api/tv/power', { on: true }, 'television on'); return; }
       if (a === 'off') { post('/api/tv/power', { on: false }, 'television off'); return; }
+    }
+  };
+
+
+  var talking = false;
+  window.jarvisLocal = {
+    ask: function (text, source) {
+      if (talking) { say('still answering the last question, one moment', 'warn'); return; }
+      talking = true;
+      var started = Date.now();
+      say('<span class="v">ask</span> ' + esc(text) + ', <span class="v">local</span>');
+      fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jarvis-token': TOKEN },
+        body: JSON.stringify({ q: text })
+      })
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b || {} }; }); })
+        .then(function (res) {
+          talking = false;
+          if (res.ok && res.body.answer) {
+            var secs = ((Date.now() - started) / 1000).toFixed(1);
+            say('<span class="v">jarvis</span> ' + esc(res.body.answer) + ' <span class="v">' + secs + 's</span>');
+            if (window.consoleSpeak) { window.consoleSpeak(res.body.answer, 'neutral'); }
+            return;
+          }
+          var why = res.body.error || 'the local model did not answer';
+          say('<span class="v">jarvis</span> not answered, ' + esc(why), 'warn');
+          if (window.consoleSpeak) { window.consoleSpeak('not answered, ' + why, 'low'); }
+        })
+        .catch(function () {
+          talking = false;
+          say('<span class="v">jarvis</span> not answered, the bridge is not running', 'warn');
+          if (window.consoleSpeak) { window.consoleSpeak('not answered, the bridge is not running', 'low'); }
+        });
     }
   };
 

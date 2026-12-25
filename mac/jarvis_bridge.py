@@ -30,10 +30,25 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "local.html")
+
+# The only other files this server will hand out: the app icon and its manifest.
+# Exact paths only, so a request can never walk out of this folder.
+STATIC = {
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/icon-maskable-512.png": ("icon-maskable-512.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+    "/favicon-32.png": ("favicon-32.png", "image/png"),
+    "/favicon-16.png": ("favicon-16.png", "image/png"),
+}
 
 
 def config_path():
@@ -611,12 +626,102 @@ class Voice(object):
                 shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- conversation
+
+OLLAMA = os.environ.get("JARVIS_OLLAMA", "http://127.0.0.1:11434")
+CHAT_MODEL = os.environ.get("JARVIS_CHAT_MODEL", "llama3.2:3b")
+
+CHAT_SYSTEM = (
+    "You are Jarvis, the voice of a home console running entirely on this Mac. "
+    "Answer the way you would say it out loud: one or two short sentences, plain words. "
+    "No lists, no markdown, no headings, no emoji. "
+    "You cannot work the television, the phone or anything else in the house. Those change only "
+    "when Mohammed types or says a command the console already knows, so if he asks you to do "
+    "something like that, say it takes the command rather than you."
+)
+
+
+class Chat(object):
+    """The local model, when Ollama is running on this Mac. Nothing is invented if it is not."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.history = []
+
+    def _json(self, path, payload=None, timeout=3.0):
+        url = OLLAMA.rstrip("/") + path
+        data = None
+        headers = {}
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            return json.loads(res.read() or b"{}")
+
+    def models(self, timeout=2.0):
+        """Names of the models Ollama has pulled, or None when Ollama is not answering."""
+        try:
+            tags = self._json("/api/tags", timeout=timeout)
+        except Exception:
+            return None
+        return sorted(m.get("name", "") for m in (tags.get("models") or []))
+
+    def state(self):
+        names = self.models()
+        if names is None:
+            return {"running": False, "model": CHAT_MODEL, "ready": False, "models": []}
+        ready = any(n == CHAT_MODEL or n.split(":")[0] == CHAT_MODEL.split(":")[0] for n in names)
+        return {"running": True, "model": CHAT_MODEL, "ready": ready, "models": names}
+
+    def ask(self, text):
+        """Return (answer, None) or (None, reason the caller can say out loud)."""
+        said = " ".join(str(text or "").split())
+        if not said:
+            return None, "nothing was asked"
+        if len(said) > 600:
+            said = said[:600]
+        st = self.state()
+        if not st["running"]:
+            return None, "the local model is not running, so there is no answer. start it with brew services start ollama"
+        if not st["ready"]:
+            return None, "the model %s is not on this mac yet, run bash mac/setup_jarvis_chat.sh" % CHAT_MODEL
+        with self.lock:
+            turns = list(self.history) + [{"role": "user", "content": said}]
+            payload = {
+                "model": CHAT_MODEL,
+                "stream": False,
+                "messages": [{"role": "system", "content": CHAT_SYSTEM}] + turns,
+                "options": {"temperature": 0.7, "num_predict": 160},
+                "keep_alive": "30m",
+            }
+            started = time.time()
+            try:
+                res = self._json("/api/chat", payload, timeout=90.0)
+            except urllib.error.URLError as exc:
+                if "timed out" in str(exc).lower():
+                    return None, "the local model took too long, so it was dropped"
+                return None, "the local model stopped answering, check that ollama is still running"
+            except socket.timeout:
+                return None, "the local model took too long, so it was dropped"
+            except Exception as exc:
+                return None, "the local model failed: %s" % str(exc)[:120]
+            answer = " ".join(((res.get("message") or {}).get("content") or "").split())
+            if not answer:
+                return None, "the local model gave an empty answer"
+            self.history = (turns + [{"role": "assistant", "content": answer}])[-8:]
+            log("chat", CHAT_MODEL, "%.1fs" % (time.time() - started))
+            return answer, None
+
+
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
     tv = None
     phone = None
     voice = None
+    chat = None
     token = ""
 
     def _send(self, code, body, ctype="application/json"):
@@ -657,17 +762,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, html.replace("__JARVIS_TOKEN__", self.token), "text/html; charset=utf-8")
             return
+        if path in STATIC:
+            name, ctype = STATIC[path]
+            try:
+                with open(os.path.join(HERE, name), "rb") as fh:
+                    self._send(200, fh.read(), ctype)
+            except FileNotFoundError:
+                self._send(404, json.dumps({"ok": False, "error": "missing " + name}))
+            return
         if path == "/api/state":
             self._send(200, json.dumps({"tv": self.tv.state(), "phone": self.phone.state(),
-                                        "voice": self.voice.state()}))
+                                        "voice": self.voice.state(), "chat": self.chat.state()}))
             return
         self._send(404, json.dumps({"ok": False, "error": "not found"}))
 
     def do_POST(self):
         path = self.path.split("?")[0]
-        if path == "/api/ask":
-            self._send(503, json.dumps({"ok": False, "message": "questions run on the public console, this local copy only talks to your devices"}))
-            return
         if not self._same_origin():
             self._send(403, json.dumps({"ok": False, "error": "another page tried to control this, refused"}))
             return
@@ -679,6 +789,16 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length) or b"{}")
         except Exception:
             payload = {}
+
+        if path == "/api/ask":
+            # A question, not a command. The model's words are spoken and logged;
+            # they are never fed back into the console's command matcher.
+            answer, err = self.chat.ask(payload.get("q") or payload.get("text") or "")
+            if answer:
+                self._send(200, json.dumps({"ok": True, "answer": answer, "model": CHAT_MODEL}))
+            else:
+                self._send(503, json.dumps({"ok": False, "error": err}))
+            return
 
         if path == "/api/voice":
             data, err = self.voice.say(payload.get("text", ""), payload.get("tone", "calm"))
@@ -743,6 +863,7 @@ def main():
     Handler.tv = TV(args.host, args.mac, args.stub, args.port)
     Handler.phone = Phone(args.phone, args.pin, cfg.get("contacts"), cfg.get("apps"), args.stub)
     Handler.voice = Voice()
+    Handler.chat = Chat()
     Handler.tv.start()
     Handler.phone.start()
 
@@ -751,6 +872,13 @@ def main():
     print("tv:", "stub" if args.stub else (args.host or "not set"))
     print("phone:", "stub" if args.stub else (find_adb() or "adb not found"))
     print("voice:", "installed" if Handler.voice.installed() else "not installed, the browser voice will be used")
+    _cs = Handler.chat.state()
+    if not _cs["running"]:
+        print("chat: ollama is not running, questions will say so")
+    elif not _cs["ready"]:
+        print("chat: ollama is up but %s is not pulled, run bash mac/setup_jarvis_chat.sh" % CHAT_MODEL)
+    else:
+        print("chat: %s, local" % CHAT_MODEL)
     print("Ctrl-C to stop.")
     try:
         server.serve_forever()

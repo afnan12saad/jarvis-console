@@ -12,7 +12,10 @@
 #   ~/.jarvis/voice/say.sh --tone flat "It's three in the morning, sir."
 #
 # Tones: calm | dry | flat   (default calm).  Put " | " in the text for a beat.
-# Voices: bm_george bm_lewis bm_fable bm_daniel  (--voice bm_lewis)
+# Voices: bm_fable (default) bm_george bm_lewis bm_daniel am_michael am_puck
+#   ~/.jarvis/voice/say.sh --voice bm_george "Good evening."
+# Re-running this script is safe: it keeps the venv and the 338 MB of models,
+# rewrites jarvis_say.py, and plays one test line.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -58,13 +61,18 @@ MODEL = os.environ.get("JARVIS_KOKORO_MODEL", os.path.join(HERE, "models", "koko
 VOICES = os.environ.get("JARVIS_KOKORO_VOICES", os.path.join(HERE, "models", "voices-v1.0.bin"))
 
 # tone -> voice, speed, sentence gap, beat length (for " | "), level
+# bm_fable over bm_lewis: same British register, a brighter, more forward voice
+# and shorter gaps, so it carries without being loud. JARVIS_VOICE or --voice
+# overrides the voice for one line: bm_george, bm_lewis, am_michael, am_puck.
+BASE_VOICE = os.environ.get("JARVIS_VOICE", "bm_fable")
+
 TONES = {
     # level, courteous, understated - the default JARVIS register
-    "calm":  dict(voice="bm_lewis",  speed=0.97, gap=0.45, beat=0.60),
+    "calm":  dict(voice=BASE_VOICE, speed=1.05, gap=0.30, beat=0.45),
     # deadpan: same level delivery, no lift, a real beat before the punch line
-    "dry":   dict(voice="bm_lewis",  speed=0.98, gap=0.40, beat=0.70),
+    "dry":   dict(voice=BASE_VOICE, speed=1.06, gap=0.28, beat=0.55),
     # completely flat and cold: even pace, short gaps, nothing given away
-    "flat":  dict(voice="bm_lewis",  speed=0.95, gap=0.35, beat=0.55),
+    "flat":  dict(voice=BASE_VOICE, speed=1.00, gap=0.25, beat=0.40),
 }
 
 _cache = {}

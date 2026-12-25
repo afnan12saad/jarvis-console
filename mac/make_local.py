@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Build local.html from the current live console page.
+
+Only the device wiring changes: the Television row gets an id, a control strip
+is added under the device list, and the console's own tv / devices commands read
+the bridge instead of saying nothing is paired. Styling, layout and every other
+panel are untouched.
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = next((p for p in (os.path.join(HERE, "index.html"),
+                        os.path.join(os.path.dirname(HERE), "index.html"))
+            if os.path.isfile(p)), os.path.join(HERE, "index.html"))
+OUT = os.path.join(HERE, "local.html")
+
+TV_ROW = '<li class="dev"><span class="led amber" aria-hidden="true"></span><span class="name">Television</span><span class="st">Unavailable</span></li>'
+TV_ROW_NEW = '<li class="dev" id="dev-tv"><span class="led amber" aria-hidden="true"></span><span class="name">Television</span><span class="st">Unavailable</span></li>'
+
+NOTE = '<p class="dev-note">No bridge is paired, so none of these report a state. Each slot switches to On or Off when a real source is connected.</p>'
+NOTE_NEW = '''<p class="dev-note">The television is read from the bridge on this Mac, over the home wifi. The other four slots are still placeholders and stay Unavailable.</p>
+      <div class="tv-ctl" id="tv-ctl" aria-label="Television controls">
+        <button type="button" id="tv-power">Power on</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button type="button" data-need-live="1" data-key="KEY_VOLUMEDOWN" disabled>Vol -</button>
+        <button type="button" data-need-live="1" data-key="KEY_MUTE" disabled>Mute</button>
+        <button type="button" data-need-live="1" data-key="KEY_VOLUMEUP" disabled>Vol +</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button type="button" data-need-live="1" data-app="YouTube" disabled>YouTube</button>
+        <button type="button" data-need-live="1" data-app="Netflix" disabled>Netflix</button>
+        <button type="button" data-need-live="1" data-app="Prime Video" disabled>Prime</button>
+        <span class="hint" id="tv-hint">connecting</span>
+      </div>'''
+
+FOOT = '<p class="foot">Every number on this page is read from this browser or from the edge serving it. No device and no Mac is connected yet, so device and Mac commands say so instead of acting.</p>'
+FOOT_NEW = '<p class="foot">Local build, served by the bridge on this Mac over the home wifi. The television reports only while this Mac is awake and on this network. Every other number on this page is read from this browser or from the edge serving it, and the other four devices are still not connected.</p>'
+
+STATUS = "    log('devices 0 of 5 reporting, no bridge paired');"
+STATUS_NEW = "    log('devices ' + (window.jarvisTV && window.jarvisTV.ready() ? '1 of 5 reporting, television live' : '0 of 5 reporting, no bridge paired'));"
+
+SHOWDEV = "      log(DEVICES[i].name + ', unavailable, no bridge paired', 'warn');"
+SHOWDEV_NEW = """      if (DEVICES[i].name === 'television' && window.jarvisTV) {
+        log(window.jarvisTV.line(), window.jarvisTV.ready() ? '' : 'warn');
+        continue;
+      }
+      log(DEVICES[i].name + ', unavailable, no bridge paired', 'warn');"""
+
+RUN = "    say(device.name + ' ' + act + ', recognised, not run, no device is connected yet', 'warn', 'low');"
+CALL = "    if (device) { runDevice(device, parts.slice(1).join(' ')); return; }"
+CALL_NEW = "    if (device) { runDevice(device, parts.slice(1).join(' '), source); return; }"
+SIG = "  function runDevice(device, action) {"
+SIG_NEW = "  function runDevice(device, action, source) {"
+RUN_NEW = """    if (device.name === 'television' && window.jarvisTV && window.jarvisTV.ready()) {
+      var said = String(act || '').toLowerCase();
+      if (said === 'state' || (source !== 'loose' && source !== 'ai')) {
+        window.jarvisTV.command(said);
+        return;
+      }
+      say('television ' + esc(said) + ', not run from a loose match or a model guess, type it or say it yourself', 'warn', 'low');
+      return;
+    }
+    say(device.name + ' ' + act + ', recognised, not run, no device is connected yet', 'warn');"""
+
+CSS = '''<style id="local-bridge-css">
+  .tv-ctl{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px}
+  .tv-ctl .sep{width:1px; height:15px; background:var(--line); margin:0 2px}
+  .tv-ctl .hint{font-size:9px; letter-spacing:.13em; color:var(--dim); text-transform:uppercase}
+  .tv-ctl button[disabled]{opacity:.4; cursor:default}
+</style>
+</head>'''
+
+JS = r'''<script id="local-bridge-js">
+(function () {
+  'use strict';
+  var row = document.getElementById('dev-tv');
+  if (!row) return;
+  var led = row.querySelector('.led');
+  var st = row.querySelector('.st');
+  var count = document.getElementById('dev-count');
+  var hint = document.getElementById('tv-hint');
+  var logEl = document.getElementById('log');
+  var logCount = document.getElementById('log-count');
+  var powerBtn = document.getElementById('tv-power');
+  var ctl = document.getElementById('tv-ctl');
+  var TOKEN = '__JARVIS_TOKEN__';
+  var live = false;
+  var model = null;
+  var phoneLive = false;
+  var phoneModel = null;
+  var phoneAndroid = null;
+  var voiceInstalled = false;
+  var voiceTold = '';
+
+  function pad(n, w) { return String(n).padStart(w || 2, '0'); }
+  function stamp() {
+    var d = new Date();
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + pad(d.getMilliseconds(), 3);
+  }
+  function esc(t) {
+    return String(t).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function say(html, cls) {
+    if (!logEl) return;
+    var line = document.createElement('div');
+    line.className = 'ln' + (cls ? ' ' + cls : '');
+    var t = document.createElement('span'); t.className = 't'; t.textContent = stamp();
+    var m = document.createElement('span'); m.className = 'm'; m.innerHTML = html;
+    line.appendChild(t); line.appendChild(m);
+    logEl.appendChild(line);
+    if (logCount) logCount.textContent = logEl.children.length + ' lines';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function paint(s) {
+    var tv = (s && s.tv) || {};
+    var ph = (s && s.phone) || {};
+    var ok = !!tv.connected;
+    if (ok !== live) {
+      say('television <span class="v">' + (ok ? 'on' : 'no answer') + '</span>' +
+          (ok && tv.model ? ', ' + esc(tv.model) : '') + ', from the bridge on this mac', ok ? '' : 'warn');
+    }
+    live = ok;
+    if (tv.model) { model = tv.model; }
+    phoneLive = !!ph.connected;
+    phoneModel = ph.model || phoneModel;
+    phoneAndroid = ph.android || phoneAndroid;
+    voiceInstalled = !!(s && s.voice && s.voice.installed);
+    led.className = 'led ' + (ok ? 'green' : 'off');
+    st.textContent = ok ? 'On' : 'Off';
+    if (count) count.textContent = (ok ? '1' : '0') + ' of 5';
+    hint.textContent = ok ? 'connected' : 'no answer from the tv';
+    powerBtn.textContent = ok ? 'Power off' : 'Power on';
+    var mode = document.getElementById('cmd-mode');
+    if (mode) { mode.textContent = ok ? 'TV BRIDGE' : (phoneLive ? 'PHONE BRIDGE' : 'NO BRIDGE'); }
+    var btns = ctl.querySelectorAll('button[data-need-live]');
+    for (var i = 0; i < btns.length; i++) { btns[i].disabled = !ok; }
+  }
+  function poll() {
+    fetch('/api/state', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(paint)
+      .catch(function () { paint({ tv: { connected: false }, phone: { connected: false } }); });
+  }
+  function post(url, body, label) {
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jarvis-token': TOKEN }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.ok) { say(label + ' <span class="v">sent</span>'); if (window.consoleSpeak) { window.consoleSpeak(label, 'good'); } }
+        else { say(label + ' not sent, ' + esc(res.error || 'no reason given'), 'warn'); if (window.consoleSpeak) { window.consoleSpeak('not sent, ' + (res.error || 'no reason given'), 'low'); } }
+        setTimeout(poll, 700);
+      })
+      .catch(function () { say(label + ' not sent, the bridge is not running', 'warn'); });
+  }
+
+  var TONE_MAP = { neutral: 'dry', good: 'calm', low: 'flat' };
+  var audioQueue = [];
+  var audioPlaying = false;
+
+  function playNext() {
+    if (audioPlaying || !audioQueue.length) { return; }
+    var blob = audioQueue.shift();
+    audioPlaying = true;
+    var url = URL.createObjectURL(blob);
+    var a = new Audio(url);
+    function done() { try { URL.revokeObjectURL(url); } catch (e) {} audioPlaying = false; playNext(); }
+    a.onended = done;
+    a.onerror = done;
+    var p = a.play();
+    if (p && p.catch) { p.catch(done); }
+  }
+
+  function voiceNote(which) {
+    if (voiceTold === which) { return; }
+    voiceTold = which;
+    if (which === 'jarvis') {
+      say('voice <span class="v">jarvis</span>, the model on this mac');
+    } else {
+      say('voice <span class="v">browser</span>, the mac voice is not installed, this is the fallback', 'warn');
+    }
+  }
+
+  window.jarvisVoice = {
+    installed: function () { return voiceInstalled; },
+    say: function (text, tone) {
+      if (!voiceInstalled) { voiceNote('browser'); return false; }
+      var bTone = TONE_MAP[tone] || 'dry';
+      fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jarvis-token': TOKEN },
+        body: JSON.stringify({ text: text, tone: bTone })
+      })
+        .then(function (r) { if (!r.ok) { throw new Error('voice ' + r.status); } return r.blob(); })
+        .then(function (b) { audioQueue.push(b); playNext(); voiceNote('jarvis'); })
+        .catch(function () { voiceNote('browser'); if (window.consoleSpeakRaw) { window.consoleSpeakRaw(text, tone); } });
+      return true;
+    }
+  };
+
+  window.jarvisTV = {
+    ready: function () { return live; },
+    line: function () {
+      if (!live) { return 'television, <span class="v">no answer</span>, the bridge is running but the tv did not answer'; }
+      return 'television, <span class="v">on</span>' + (model ? ', ' + esc(model) : '') + ', local bridge';
+    },
+    command: function (act) {
+      var a = String(act || '').toLowerCase();
+      if (a === 'state') {
+        say('television, <span class="v">' + (live ? 'on' : 'off or out of reach') + '</span>' +
+            (model ? ', ' + esc(model) : '') + ', from the bridge on this mac');
+        return;
+      }
+      if (a === 'toggle') { a = live ? 'off' : 'on'; }
+      if (a === 'on') { post('/api/tv/power', { on: true }, 'television on'); return; }
+      if (a === 'off') { post('/api/tv/power', { on: false }, 'television off'); return; }
+    }
+  };
+
+
+  var talking = false;
+  window.jarvisLocal = {
+    ask: function (text, source) {
+      if (talking) { say('still answering the last question, one moment', 'warn'); return; }
+      talking = true;
+      var started = Date.now();
+      say('<span class="v">ask</span> ' + esc(text) + ', <span class="v">local</span>');
+      fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jarvis-token': TOKEN },
+        body: JSON.stringify({ q: text })
+      })
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b || {} }; }); })
+        .then(function (res) {
+          talking = false;
+          if (res.ok && res.body.answer) {
+            var secs = ((Date.now() - started) / 1000).toFixed(1);
+            say('<span class="v">jarvis</span> ' + esc(res.body.answer) + ' <span class="v">' + secs + 's</span>');
+            if (window.consoleSpeak) { window.consoleSpeak(res.body.answer, 'neutral'); }
+            return;
+          }
+          var why = res.body.error || 'the local model did not answer';
+          say('<span class="v">jarvis</span> not answered, ' + esc(why), 'warn');
+          if (window.consoleSpeak) { window.consoleSpeak('not answered, ' + why, 'low'); }
+        })
+        .catch(function () {
+          talking = false;
+          say('<span class="v">jarvis</span> not answered, the bridge is not running', 'warn');
+          if (window.consoleSpeak) { window.consoleSpeak('not answered, the bridge is not running', 'low'); }
+        });
+    }
+  };
+
+  window.jarvisPhone = {
+    ready: function () { return phoneLive; },
+    line: function () {
+      if (!phoneLive) { return 'phone, <span class="v">not connected</span>, no adb device on this mac'; }
+      return 'phone, <span class="v">connected</span>' + (phoneModel ? ', ' + esc(phoneModel) : '') +
+        (phoneAndroid ? ', android ' + esc(phoneAndroid) : '') + ', over adb';
+    },
+    command: function (act, arg) {
+      var a = String(act || '').toLowerCase();
+      if (a === 'state') { say(window.jarvisPhone.line(), phoneLive ? '' : 'warn'); return; }
+      if (!phoneLive) {
+        say('phone ' + esc(a) + ', no phone is connected over adb, nothing was sent', 'warn');
+        if (window.consoleSpeak) { window.consoleSpeak('no phone is connected', 'low'); }
+        return;
+      }
+      var label = 'phone ' + a + (arg ? ' ' + arg : '');
+      if (a === 'unlock') { post('/api/phone/unlock', {}, label); return; }
+      if (a === 'app') { post('/api/phone/app', { app: arg || '' }, label); return; }
+      if (a === 'call') { post('/api/phone/call', { name: arg || '' }, label); return; }
+      if (a === 'key') { post('/api/phone/key', { key: arg || '' }, label); return; }
+      say('phone ' + esc(a) + ', the bridge does not do that', 'warn');
+    }
+  };
+
+  powerBtn.addEventListener('click', function () {
+    if (live) { post('/api/tv/power', { on: false }, 'television off'); }
+    else { post('/api/tv/power', { on: true }, 'television on'); }
+  });
+  ctl.addEventListener('click', function (ev) {
+    var b = ev.target.closest ? ev.target.closest('button') : null;
+    if (!b || b === powerBtn) return;
+    if (b.dataset.key) { post('/api/tv/key', { key: b.dataset.key }, 'television ' + b.textContent.trim().toLowerCase()); }
+    if (b.dataset.app) { post('/api/tv/app', { app: b.dataset.app }, b.dataset.app.toLowerCase() + ' on the television'); }
+  });
+  poll();
+  setInterval(poll, 3000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); } });
+})();
+</script>
+</body>'''
+
+AMBER_ICON = ("<link rel=\"icon\" href=\"data:image/svg+xml,"
+              "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
+              "%3Crect width='64' height='64' rx='14' fill='%23000000'/%3E"
+              "%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23FFB25A' stroke-width='3'/%3E"
+              "%3Ccircle cx='32' cy='32' r='4' fill='%23FFD79A'/%3E%3C/svg%3E\">")
+
+HEAD = """<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<meta name="application-name" content="Jarvis">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+"""
+
+BOOT = "  log('bridge, none paired, device and Mac commands will say so');"
+BOOT_NEW = "  log('bridge, television only, the Mac commands still say so');"
+
+ASK = (
+    ("    if (source === 'voice') {\n      say('no command matched that, nothing was run', 'warn', 'low');\n    }\n    ask(line);", "    // Nothing matched a command. On the Mac bridge that means a question: the\n    // local model answers and the console speaks it. The public page has no\n    // jarvisLocal, so it keeps its own question path untouched.\n    if (window.jarvisLocal && window.jarvisLocal.ask) { window.jarvisLocal.ask(line, source); return; }\n    if (source === 'voice') {\n      say('no command matched that, nothing was run', 'warn', 'low');\n    }\n    ask(line);", 'conversation hook'),
+)
+
+PAIRS = (
+    (TV_ROW, TV_ROW_NEW, 'tv row'),
+    (NOTE, NOTE_NEW, 'dev note'),
+    (FOOT, FOOT_NEW, 'foot'),
+    (STATUS, STATUS_NEW, 'status line'),
+    (SHOWDEV, SHOWDEV_NEW, 'showDevices'),
+    (RUN, RUN_NEW, 'runDevice'),
+    (CALL, CALL_NEW, 'runDevice call'),
+    (SIG, SIG_NEW, 'runDevice signature'),
+    (BOOT, BOOT_NEW, 'bridge boot line'),
+)
+
+
+def main():
+    with open(SRC, encoding='utf-8') as fh:
+        html = fh.read()
+    # the inline favicon in index.html is the old cyan mark; the local page is amber
+    html, n = re.subn(r'<link rel="icon" href="data:image/svg\+xml,[^"]*">', AMBER_ICON, html, count=1)
+    if n != 1:
+        print('MISS: favicon swap')
+        sys.exit(1)
+    for old, new, name in ASK + PAIRS:
+        if old not in html:
+            print('MISS:', name)
+            sys.exit(1)
+        html = html.replace(old, new, 1)
+    for anchor, block, name in (('</head>', HEAD + CSS, 'head+css'), ('</body>', JS, 'js')):
+        if anchor not in html:
+            print('MISS:', name)
+            sys.exit(1)
+        html = html.replace(anchor, block, 1)
+    with open(OUT, 'w', encoding='utf-8') as fh:
+        fh.write(html)
+    print('wrote', OUT, len(html), 'bytes')
+
+
+if __name__ == '__main__':
+    main()

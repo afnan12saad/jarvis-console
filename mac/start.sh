@@ -117,6 +117,12 @@ if [ ! -f "$HOME/.jarvis/voice/jarvis_say.py" ]; then
   echo "To install it once, free: bash mac/setup_jarvis_voice.sh"
 fi
 
+if ! command -v ollama >/dev/null 2>&1; then
+  echo
+  echo "The conversation model is not installed, so a question will say so out loud."
+  echo "To add it once, free, about 2 GB: bash mac/setup_jarvis_chat.sh"
+fi
+
 echo
 echo "starting. leave this window open. Ctrl-C stops it."
 echo "open http://localhost:8765 on this Mac, or http://<this-mac-ip>:8765 on the phone."
