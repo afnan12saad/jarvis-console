@@ -295,9 +295,101 @@ JS = r'''<script id="local-bridge-js">
 
 AMBER_ICON = ("<link rel=\"icon\" href=\"data:image/svg+xml,"
               "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
-              "%3Crect width='64' height='64' rx='14' fill='%23000000'/%3E"
-              "%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23FFB25A' stroke-width='3'/%3E"
-              "%3Ccircle cx='32' cy='32' r='4' fill='%23FFD79A'/%3E%3C/svg%3E\">")
+              "%3Crect width='64' height='64' rx='14' fill='%23040705'/%3E"
+              "%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%235BE49B' stroke-width='3'/%3E"
+              "%3Ccircle cx='32' cy='32' r='4' fill='%23A6F7C9'/%3E%3C/svg%3E\">")
+
+
+# The green repaint. Same structure as the amber ambience block in index.html,
+# with the palette values from the /c skin of this console, so it is the green
+# already on the site. One dict, one block: re-tinting means editing PALETTE.
+PALETTE = dict(
+    bg="#040705", panel="#071009", panel2="#071009",
+    line="rgba(91,228,155,.16)", line2="rgba(91,228,155,.34)",
+    text="#CFF3DA", label="#5F8A6C", dim="#3E5C48",
+    cyan="#5BE49B", green="#5BE49B", amber="#E0A33A",
+    arc="#6BEFA8", bright="#A6F7C9", time="#E8FFF0",
+)
+
+GREEN = """
+<style id="green">
+  /* One palette, green on near black, taken from the /c skin. The core is the brightest thing here. */
+  :root{
+    --bg:%(bg)s;
+    --panel:%(bg)s;
+    --panel-2:%(panel2)s;
+    --line:%(line)s;
+    --line-2:%(line2)s;
+    --text:%(text)s;
+    --label:%(label)s;
+    --dim:%(dim)s;
+    --cyan:%(cyan)s;
+    --green:%(green)s;
+    --amber:%(amber)s;
+  }
+  body{
+    background:%(bg)s;
+    background-image:radial-gradient(circle at 50%% 34%%, rgba(70,220,140,.055) 0%%, rgba(60,210,130,.02) 28%%, transparent 58%%);
+    background-repeat:no-repeat;
+  }
+  .panel{
+    background:rgba(7,16,9,.55);
+    border-color:rgba(91,228,155,.17);
+    box-shadow:0 0 0 1px rgba(0,0,0,.6), 0 0 28px rgba(60,210,130,.035) inset;
+    backdrop-filter:blur(2px);
+  }
+  .edge{color:#6E9A7C; background:%(bg)s}
+  .edge-r{color:var(--dim)}
+  .ln .m{color:#A9CBB6}
+  .ln.warn .m{color:#7C9E88}
+  .ln .m .v{color:#8DF0B8}
+
+  /* the core */
+  .dial-wrap::before{
+    content:""; position:absolute; inset:-16%%; border-radius:50%%; z-index:-2;
+    background:radial-gradient(circle at 50%% 50%%,
+      rgba(70,225,145,.20) 0%%,
+      rgba(60,210,130,.10) 30%%,
+      rgba(50,190,115,.035) 52%%,
+      transparent 70%%);
+  }
+  .dial-wrap::after{
+    content:""; position:absolute; inset:4%%; border-radius:50%%; z-index:-1;
+    background:repeating-conic-gradient(from 0deg,
+      rgba(140,240,185,.32) 0deg .3deg,
+      transparent .3deg 7.2deg);
+    -webkit-mask:radial-gradient(circle, transparent 56%%, #000 58%%, #000 95%%, transparent 97%%);
+    mask:radial-gradient(circle, transparent 56%%, #000 58%%, #000 95%%, transparent 97%%);
+    opacity:.62;
+  }
+  .dial .ring-outer{stroke:rgba(91,228,155,.30); stroke-width:1}
+  .dial .ring-inner{stroke:rgba(91,228,155,.20); stroke-width:1}
+  .dial .ring-mid{stroke:rgba(91,228,155,.13); stroke-width:1}
+  .dial .tick{stroke:rgba(91,228,155,.26); stroke-width:1}
+  .dial .tick.major{stroke:rgba(140,240,185,.85); stroke-width:1.6}
+  .dial .arc-track{stroke:rgba(91,228,155,.10); stroke-width:2.5}
+  .dial .arc{stroke:%(arc)s; filter:drop-shadow(0 0 5px rgba(60,220,140,.65))}
+  .dial-time{color:%(time)s; text-shadow:0 0 18px rgba(60,220,140,.35)}
+  .dial-up b{color:%(bright)s}
+  .dial-center::before{
+    content:""; position:absolute; width:52%%; height:52%%; border-radius:50%%; z-index:-1;
+    background:radial-gradient(circle, rgba(70,225,145,.16) 0%%, rgba(60,210,130,.05) 45%%, transparent 70%%);
+  }
+
+  /* controls */
+  button{border-radius:8px; background:%(panel2)s; border-color:rgba(91,228,155,.18); color:%(label)s}
+  button:hover{color:%(text)s; border-color:rgba(91,228,155,.42)}
+  button:focus-visible{outline:2px solid %(cyan)s; outline-offset:2px}
+  .cmd-input{background:transparent; color:%(text)s}
+  .cmd-input::placeholder{color:#4A6B55}
+  .mic-btn.listening{color:#04120A; background:%(cyan)s; border-color:%(cyan)s}
+  .led.green{background:%(green)s; box-shadow:0 0 7px rgba(91,228,155,.75)}
+  .led.amber{background:#B98A34; box-shadow:0 0 6px rgba(224,163,58,.45)}
+  .led.cyan{background:%(arc)s; box-shadow:0 0 7px rgba(91,228,155,.7)}
+  .led.off{background:#12251A; box-shadow:none}
+  ::selection{background:rgba(91,228,155,.25)}
+</style>
+""" % PALETTE
 
 HEAD = """<link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#000000">
@@ -343,7 +435,7 @@ def main():
             print('MISS:', name)
             sys.exit(1)
         html = html.replace(old, new, 1)
-    for anchor, block, name in (('</head>', HEAD + CSS, 'head+css'), ('</body>', JS, 'js')):
+    for anchor, block, name in (('</head>', HEAD + CSS + GREEN, 'head+css+green'), ('</body>', JS, 'js')):
         if anchor not in html:
             print('MISS:', name)
             sys.exit(1)

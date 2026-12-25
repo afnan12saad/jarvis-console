@@ -67,6 +67,8 @@ The bridge speaks Samsung's modern remote protocol, which is what a 2020 or late
 
 If the voice model is installed at ~/.jarvis/voice, the console speaks with it: the bridge runs it on the Mac, makes a wav, and the page plays it. Three tones, calm, dry and flat, and a " | " in the text is a real pause.
 
+The console's own palette is green, taken from the c/ skin: bg #040705, hairlines rgba(91,228,155,.16), core #5BE49B. The public page keeps the amber build.
+
 The default voice is `bm_fable` from Kokoro-82M: British, level, a little quicker than the first version, with shorter gaps so it carries. To hear another one without reinstalling anything:
 
     ~/.jarvis/voice/say.sh --voice bm_george "Good evening."
@@ -101,6 +103,6 @@ The bridge serves the console's own icon and manifest, so it installs like an ap
 Safari: open http://localhost:8765, click Share in the toolbar, then Add to Dock.
 Chrome: open it, then the install button at the right of the address bar, or menu, Cast Save and Share, Install page as app.
 
-The icon is black with the amber dial and one lit arc, drawn from the same palette as the page. Nothing to download and nothing to make by hand; the files come from the repo (`mac/icons/` and `mac/manifest.webmanifest`).
+The icon is near black with the green dial and one lit arc, drawn from the same palette as the local console. Nothing to download and nothing to make by hand; the files come from the repo (`mac/icons/` and `mac/manifest.webmanifest`).
 
 One caveat: Safari keeps a web app to the address it was added from, so add it while the bridge is running at http://localhost:8765.

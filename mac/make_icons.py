@@ -1,14 +1,14 @@
-"""Draw the console icon: true black field, the dial's rings, one amber arc.
-Same palette as the page (--cyan #FFB25A, --green #FFD79A, --amber #C2853A)."""
+"""Draw the console icon: near-black field, the dial's rings, one green arc.
+Same palette as the page (--cyan #5BE49B, --green #A6F7C9, from the /c skin)."""
 import math
 from PIL import Image, ImageDraw
 
-BLACK = (0, 0, 0, 255)
-ARC   = (255, 178, 90, 255)   # --cyan, the bright core
-LITE  = (255, 196, 120, 255)  # --green-ish, major ticks and the dot
-DIM1  = (255, 178, 90, 150)
-DIM2  = (255, 178, 90, 80)
-DIM3  = (255, 178, 90, 55)
+BLACK = (4, 7, 5, 255)
+ARC   = (91, 228, 155, 255)   # --cyan, the bright core
+LITE  = (166, 247, 201, 255)  # --green-ish, major ticks and the dot
+DIM1  = (91, 228, 155, 150)
+DIM2  = (91, 228, 155, 80)
+DIM3  = (91, 228, 155, 55)
 
 
 def draw(size, ss=4, simple=False):
