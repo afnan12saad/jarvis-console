@@ -67,15 +67,20 @@ The bridge speaks Samsung's modern remote protocol, which is what a 2020 or late
 
 If the voice model is installed at ~/.jarvis/voice, the console speaks with it: the bridge runs it on the Mac, makes a wav, and the page plays it. Three tones, calm, dry and flat, and a " | " in the text is a real pause.
 
-The console's own palette is green, taken from the c/ skin: bg #040705, hairlines rgba(91,228,155,.16), core #5BE49B. The public page keeps the amber build.
+The voice is a light male voice from Kokoro-82M (am_eric), lifted two semitones, with a light saturation and a 60 Hz ring on it, so it reads younger and a little mechanical without turning into a vocoder.
 
-The default voice is `bm_fable` from Kokoro-82M: British, level, a little quicker than the first version, with shorter gaps so it carries. To hear another one without reinstalling anything:
+Four takes, and switching is one word. It applies to the next line spoken: no reinstall, no restart, nothing re-rendered.
 
-    ~/.jarvis/voice/say.sh --voice bm_george "Good evening."
-    ~/.jarvis/voice/say.sh --voice am_michael "Good evening."
-    ~/.jarvis/voice/say.sh --voice am_puck "Good evening."
+    ~/.jarvis/voice/style.sh machine
 
-The voices that ship with the model are bm_fable, bm_george, bm_lewis, bm_daniel, am_michael, am_puck, am_onyx and the rest of the Kokoro set. To change the default, set `JARVIS_VOICE` before running the bridge, or edit `BASE_VOICE` in `jarvis_say.py`.
+    subtle    the starting value: 2 semitones, 60 Hz ring at 8%, light saturation
+    machine   3 semitones, 90 Hz ring at 16%, a 1.5 ms comb, more presence
+    digital   3.5 semitones, 120 Hz ring at 24%, 13 bit, the most machine-like
+    plain     the raw model voice, no character at all
+
+    ~/.jarvis/voice/style.sh            shows the take in use now
+
+For one line only: `~/.jarvis/voice/say.sh --style digital "Good evening."`, or `JARVIS_STYLE=digital` in front of any command. Every knob behind a take is reachable on its own, as a flag or an environment variable: `--semitones`, `--ring`, `--ring-mix`, `--drive`, `--presence` (or `JARVIS_SEMITONES` and the rest). The takes live in one dict, `STYLES`, at the top of `~/.jarvis/voice/jarvis_say.py`.
 
 If it is not installed, or it fails, the page falls back to the browser's own voice and says so in the event log. It never pretends.
 
