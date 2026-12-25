@@ -111,6 +111,12 @@ PY
   fi
 fi
 
+if [ ! -f "$HOME/.jarvis/voice/jarvis_say.py" ]; then
+  echo
+  echo "The offline voice is not installed yet, so the console will use the browser voice and say so."
+  echo "To install it once, free: bash mac/setup_jarvis_voice.sh"
+fi
+
 echo
 echo "starting. leave this window open. Ctrl-C stops it."
 echo "open http://localhost:8765 on this Mac, or http://<this-mac-ip>:8765 on the phone."
