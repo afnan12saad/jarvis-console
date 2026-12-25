@@ -1,0 +1,762 @@
+#!/usr/bin/env python3
+"""
+Jarvis local bridge: one process on this Mac, two devices.
+
+    Samsung TV   over the home wifi, Samsung's own remote protocol
+    Android phone over adb, USB or wireless
+
+Nothing leaves the machine. No cloud, no account, no telemetry.
+
+    python3 jarvis_bridge.py --scan              find the TV's IP
+    python3 jarvis_bridge.py --devices           show what is reachable
+    python3 jarvis_bridge.py --host 192.168.1.24 start it
+    python3 jarvis_bridge.py --stub              run with no devices, for the page
+
+Config, all optional, in ~/jarvis/config.json:
+    {"tv_host": "192.168.1.24", "tv_mac": "aa:bb:cc:dd:ee:ff",
+     "phone_pin": "1234", "phone_serial": "",
+     "contacts": {"sister": "+919812345678"},
+     "apps": {"jiohotstar": "in.startv.hotstar"}}
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import tempfile
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, "local.html")
+
+
+def config_path():
+    """Config lives next to this file when it runs from a clone, and in the old
+    ~/jarvis folder for anyone who set it up that way."""
+    for path in (os.environ.get("JARVIS_CONFIG"),
+                 os.path.join(HERE, "config.json"),
+                 os.path.join(os.path.expanduser("~"), "jarvis", "config.json")):
+        if path and os.path.isfile(path):
+            return path
+    return os.path.join(HERE, "config.json")
+
+
+CONFIG = config_path()
+TOKEN_FILE = os.path.join(os.path.expanduser("~"), ".jarvis_tv_token")
+
+# Apps the bridge knows without asking the phone. Anything else is matched
+# against the phone's own package list at run time.
+KNOWN_APPS = {
+    "jiohotstar": "in.startv.hotstar",
+    "hotstar": "in.startv.hotstar",
+    "disney hotstar": "in.startv.hotstar",
+    "youtube": "com.google.android.youtube",
+    "whatsapp": "com.whatsapp",
+    "instagram": "com.instagram.android",
+    "chrome": "com.android.chrome",
+    "camera": "com.android.camera",
+    "phone": "com.android.dialer",
+    "dialer": "com.android.dialer",
+    "settings": "com.android.settings",
+    "spotify": "com.spotify.music",
+    "netflix": "com.netflix.mediaclient",
+    "gmail": "com.google.android.gm",
+    "maps": "com.google.android.apps.maps",
+    "paytm": "net.one97.paytm",
+    "phonepe": "com.phonepe.app",
+    "telegram": "org.telegram.messenger",
+    "snapchat": "com.snapchat.android",
+    "linkedin": "com.linkedin.android",
+    "github": "com.github.android",
+}
+
+KEYS = {
+    "home": "KEYCODE_HOME",
+    "back": "KEYCODE_BACK",
+    "recents": "KEYCODE_APP_SWITCH",
+    "enter": "KEYCODE_ENTER",
+    "wake": "KEYCODE_WAKEUP",
+    "sleep": "KEYCODE_SLEEP",
+    "volume up": "KEYCODE_VOLUME_UP",
+    "volume down": "KEYCODE_VOLUME_DOWN",
+    "mute": "KEYCODE_VOLUME_MUTE",
+    "play": "KEYCODE_MEDIA_PLAY_PAUSE",
+    "next": "KEYCODE_MEDIA_NEXT",
+    "previous": "KEYCODE_MEDIA_PREVIOUS",
+    "camera": "KEYCODE_CAMERA",
+    "power": "KEYCODE_POWER",
+}
+
+
+def log(*parts):
+    print(time.strftime("%H:%M:%S"), *parts, flush=True)
+
+
+def load_config():
+    cfg = {}
+    try:
+        with open(CONFIG, "r", encoding="utf-8") as fh:
+            cfg = json.load(fh) or {}
+    except FileNotFoundError:
+        cfg = {}
+    except Exception as exc:
+        log("config.json could not be read, using defaults:", exc)
+        cfg = {}
+    return cfg
+
+
+# ---------------------------------------------------------------- TV
+
+def magic_packet(mac):
+    raw = bytes.fromhex(mac.replace(":", "").replace("-", "").replace(".", ""))
+    if len(raw) != 6:
+        raise ValueError("bad mac address: %s" % mac)
+    return b"\xff" * 6 + raw * 16
+
+
+def mac_from_arp(host):
+    try:
+        out = subprocess.run(["/usr/sbin/arp", "-n", host], capture_output=True, text=True, timeout=5).stdout
+        for tok in out.split():
+            if tok.count(":") == 5 and len(tok) == 17:
+                return tok
+    except Exception:
+        pass
+    return None
+
+
+def ssdp_scan(timeout=3.0):
+    targets = [
+        "urn:dial-multiscreen-org:service:dial:1",
+        "urn:samsung.com:device:RemoteControlReceiver:1",
+    ]
+    found = {}
+    for st in targets:
+        msg = (
+            "M-SEARCH * HTTP/1.1\r\n"
+            "HOST: 239.255.255.250:1900\r\n"
+            'MAN: "ssdp:discover"\r\n'
+            "MX: 2\r\n"
+            "ST: %s\r\n\r\n" % st
+        ).encode()
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        s.settimeout(timeout)
+        try:
+            s.sendto(msg, ("239.255.255.250", 1900))
+        except OSError as exc:
+            print("send failed:", exc)
+            continue
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            head = {}
+            for line in data.decode("utf-8", "replace").splitlines()[1:]:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    head[k.strip().upper()] = v.strip()
+            found[addr[0]] = head.get("SERVER", "")[:70] or head.get("ST", "")
+        s.close()
+    if not found:
+        print("no TV answered. Check the TV is on, on the same wifi, and that the")
+        print("Mac is on that wifi too. Or read the IP from the TV's network settings.")
+        return 1
+    for ip, server in sorted(found.items()):
+        print("%-16s %s" % (ip, server))
+    return 0
+
+
+class TV(object):
+    """Samsung TV over its websocket remote (Tizen, 2016 and later)."""
+
+    def __init__(self, host=None, mac=None, stub=False, port=8001):
+        self.host = host
+        self.mac = mac
+        self.stub = stub
+        self.port = port
+        self.lock = threading.Lock()
+        self.tv = None
+        self.model = None
+        self.last_error = None
+        self.cache = {"connected": False, "model": None, "host": host,
+                      "error": None, "stub": stub}
+        self._stop = threading.Event()
+
+    def _open(self):
+        from samsungtvws import SamsungTVWS
+        tv = SamsungTVWS(host=self.host, port=self.port, token_file=TOKEN_FILE,
+                         name="Jarvis Console", timeout=2)
+        tv.open()
+        return tv
+
+    def _alive(self):
+        try:
+            return self.tv is not None and self.tv.is_alive()
+        except Exception:
+            return False
+
+    def _ensure_locked(self):
+        if self.stub:
+            return True
+        if self._alive():
+            return True
+        self.tv = None
+        for port in (self.port, 8002):
+            saved = self.port
+            self.port = port
+            try:
+                self.tv = self._open()
+                self.last_error = None
+                log("tv connected at %s:%s" % (self.host, port))
+                return True
+            except Exception as exc:
+                self.last_error = "%s: %s" % (type(exc).__name__, exc)
+            finally:
+                self.port = saved
+        return False
+
+    def _read_model(self):
+        try:
+            info = self.tv.rest_device_info() or {}
+            dev = info.get("device", {}) if isinstance(info, dict) else {}
+            self.model = dev.get("modelName") or dev.get("name") or self.model
+        except Exception:
+            pass
+
+    def start(self):
+        if self.stub:
+            self.cache.update(connected=True, model="Stub TV (no device)")
+            return
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                if not self.host and not self.stub:
+                    self.cache.update(connected=False, error="no tv host set, run start.sh again or put tv_host in config.json")
+                    self._stop.wait(5.0)
+                    continue
+                with self.lock:
+                    ok = self._ensure_locked()
+                    if ok and self.model is None:
+                        self._read_model()
+                    self.cache.update(connected=ok, model=self.model,
+                                      error=None if ok else self.last_error)
+            except Exception as exc:
+                self.cache.update(connected=False, error=str(exc))
+            self._stop.wait(2.0)
+
+    def state(self):
+        with self.lock:
+            out = dict(self.cache)
+        out["stub"] = self.stub
+        return out
+
+    def key(self, name):
+        if self.stub:
+            log("stub tv key", name)
+            return True, "stub"
+        with self.lock:
+            if not self._ensure_locked():
+                return False, "TV not reachable"
+            try:
+                self.tv.send_key(name)
+                log("tv key", name)
+                return True, None
+            except Exception as exc:
+                self.last_error = str(exc)
+                self.tv = None
+                return False, str(exc)
+
+    def app(self, name):
+        if self.stub:
+            log("stub tv app", name)
+            return True, "stub"
+        with self.lock:
+            if not self._ensure_locked():
+                return False, "TV not reachable"
+            app_id = None
+            try:
+                for a in self.tv.app_list() or []:
+                    if (a.get("name") or "").strip().lower() == name.strip().lower():
+                        app_id = a.get("appId")
+                        break
+                if not app_id:
+                    for a in self.tv.app_list() or []:
+                        if name.strip().lower() in (a.get("name") or "").lower():
+                            app_id = a.get("appId")
+                            break
+            except Exception:
+                pass
+            if not app_id:
+                return False, "app not found on this TV"
+            try:
+                self.tv.run_app(app_id)
+                log("tv app", name, app_id)
+                return True, None
+            except Exception as exc:
+                return False, str(exc)
+
+    def power(self, on):
+        if self.stub:
+            log("stub tv power", "on" if on else "off")
+            return True, "stub"
+        if not on:
+            ok, err = self.key("KEY_POWER")
+            if ok:
+                self.tv = None
+            return ok, err
+        mac = self.mac or mac_from_arp(self.host)
+        if not mac:
+            return False, "no MAC address for wake on LAN"
+        self.mac = mac
+        sent = False
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            s.sendto(magic_packet(mac), ("255.255.255.255", 9))
+            s.close()
+            sent = True
+        except OSError:
+            pass
+        log("tv wake on LAN", mac, "sent" if sent else "failed")
+        return (True, None) if sent else (False, "wake on LAN failed")
+
+
+# ---------------------------------------------------------------- phone
+
+ADB_CANDIDATES = [
+    "/opt/homebrew/bin/adb",
+    "/usr/local/bin/adb",
+    os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"),
+    os.path.expanduser("~/platform-tools/adb"),
+]
+
+
+def find_adb():
+    for path in ADB_CANDIDATES:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return shutil.which("adb")
+
+
+class Phone(object):
+    """Android over adb. USB or wireless, whichever is connected."""
+
+    def __init__(self, serial=None, pin=None, contacts=None, apps=None, stub=False):
+        self.serial = serial or ""
+        self.pin = str(pin or "")
+        self.contacts = {k.strip().lower(): v for k, v in (contacts or {}).items()}
+        self.apps = {k.strip().lower(): v for k, v in (apps or {}).items()}
+        self.stub = stub
+        self.lock = threading.Lock()
+        self.adb = find_adb()
+        self.cache = {"connected": False, "model": None, "android": None,
+                      "serial": None, "error": None, "adb": bool(self.adb), "stub": stub}
+        self._stop = threading.Event()
+        self._picked = None
+        self._picked_at = 0.0
+
+    # -- plumbing -----------------------------------------------------
+    def _run(self, args, timeout=15):
+        cmd = [self.adb] + args
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return p.returncode, p.stdout.strip(), p.stderr.strip()
+        except subprocess.TimeoutExpired:
+            return 124, "", "adb timed out"
+        except Exception as exc:
+            return 1, "", str(exc)
+
+    def _devices(self):
+        if not self.adb:
+            return []
+        code, out, err = self._run(["devices", "-l"], timeout=10)
+        if code != 0:
+            return []
+        rows = []
+        for line in out.splitlines()[1:]:
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split()
+            serial = parts[0]
+            state = parts[1] if len(parts) > 1 else "unknown"
+            model = ""
+            for p in parts[2:]:
+                if p.startswith("model:"):
+                    model = p.split(":", 1)[1].replace("_", " ")
+            rows.append({"serial": serial, "state": state, "model": model})
+        return rows
+
+    def _pick(self):
+        if not self.adb:
+            return None, "adb is not installed, so the phone cannot be reached"
+        now = time.time()
+        if self._picked and now - self._picked_at < 3.0:
+            return self._picked
+        rows = self._devices()
+        if not rows:
+            return None, "no phone is connected over adb"
+        if self.serial:
+            for r in rows:
+                if r["serial"] == self.serial:
+                    self._picked = (r, None)
+                    self._picked_at = time.time()
+                    return r, None
+            return None, "the saved phone (%s) is not connected" % self.serial
+        for r in rows:
+            if r["state"] == "device":
+                self._picked = (r, None)
+                self._picked_at = time.time()
+                return r, None
+        for r in rows:
+            if r["state"] == "unauthorized":
+                return None, "the phone is connected but has not allowed this Mac yet, check the prompt on the phone"
+        return None, "the phone is not ready (%s)" % rows[0]["state"]
+
+    def _sh(self, args, timeout=15):
+        row, err = self._pick()
+        if not row:
+            return 1, "", err
+        return self._run(["-s", row["serial"], "shell"] + args, timeout=timeout)
+
+    # -- state --------------------------------------------------------
+    def start(self):
+        if self.stub:
+            self.cache.update(connected=True, model="Stub phone (no device)", android="14", serial="stub")
+            return
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                row, err = self._pick()
+                if row:
+                    model = row["model"]
+                    android = None
+                    code, out, _ = self._run(["-s", row["serial"], "shell", "getprop", "ro.build.version.release"], timeout=6)
+                    if code == 0 and out:
+                        android = out.strip()
+                    self.cache.update(connected=True, model=model, android=android,
+                                      serial=row["serial"], error=None, adb=True)
+                else:
+                    self.cache.update(connected=False, error=err, adb=bool(self.adb))
+            except Exception as exc:
+                self.cache.update(connected=False, error=str(exc))
+            self._stop.wait(5.0)
+
+    def state(self):
+        with self.lock:
+            out = dict(self.cache)
+        out["stub"] = self.stub
+        return out
+
+    # -- actions ------------------------------------------------------
+    def key(self, name):
+        code = KEYS.get(str(name).strip().lower())
+        if not code:
+            return False, "unknown key: %s" % name
+        if self.stub:
+            log("stub phone key", code)
+            return True, "stub"
+        with self.lock:
+            rc, out, err = self._sh(["input", "keyevent", code])
+            if rc != 0:
+                return False, err or "adb refused the key"
+            log("phone key", code)
+            return True, None
+
+    def unlock(self):
+        """Wake, clear a swipe keyguard, and type the PIN if one is configured."""
+        if self.stub:
+            log("stub phone unlock")
+            return True, "stub"
+        with self.lock:
+            rc, out, err = self._sh(["input", "keyevent", "KEYCODE_WAKEUP"])
+            if rc != 0:
+                return False, err or "adb refused"
+            self._sh(["wm", "dismiss-keyguard"])
+            if self.pin:
+                self._sh(["input", "text", self.pin])
+                self._sh(["input", "keyevent", "KEYCODE_ENTER"])
+                log("phone unlock, pin typed")
+            else:
+                # swipe up, in case the keyguard only needed a swipe
+                self._sh(["input", "swipe", "540", "1800", "540", "700", "200"])
+                log("phone unlock, no pin configured")
+            return True, None
+
+    def open_app(self, name):
+        if self.stub:
+            log("stub phone open", name)
+            return True, "stub"
+        want = str(name or "").strip()
+        if not want:
+            return False, "no app named"
+        with self.lock:
+            pkg = self.apps.get(want.lower()) or KNOWN_APPS.get(want.lower())
+            if not pkg:
+                rc, out, err = self._sh(["pm", "list", "packages", "-3"])
+                if rc == 0:
+                    for line in out.splitlines():
+                        cand = line.replace("package:", "").strip()
+                        if want.lower().replace(" ", "") in cand.lower():
+                            pkg = cand
+                            break
+            if not pkg:
+                return False, "no app called %s on this phone" % want
+            rc, out, err = self._sh(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], timeout=20)
+            if rc != 0 or "No activities found" in (out + err):
+                rc2, out2, err2 = self._sh(["cmd", "package", "resolve-activity", "--brief", pkg])
+                if rc2 == 0 and out2:
+                    self._sh(["am", "start", "-n", out2.splitlines()[-1].strip()])
+                    log("phone open", want, pkg)
+                    return True, None
+                return False, "the phone has %s but would not start it" % pkg
+            log("phone open", want, pkg)
+            return True, None
+
+    def _number(self, target):
+        t = str(target or "").strip()
+        if not t:
+            return None
+        digits = re.sub(r"[^0-9+]", "", t)
+        if len(re.sub(r"[^0-9]", "", digits)) >= 6:
+            return digits
+        return self.contacts.get(t.lower())
+
+    def call(self, target):
+        if self.stub:
+            log("stub phone call", target)
+            return True, "stub"
+        number = self._number(target)
+        if not number:
+            return False, "no number for %s, add it to config.json contacts" % target
+        with self.lock:
+            self._sh(["input", "keyevent", "KEYCODE_WAKEUP"])
+            rc, out, err = self._sh(["am", "start", "-a", "android.intent.action.CALL", "-d", "tel:" + number])
+            if rc == 0 and "Error" not in (out + err) and "Exception" not in (out + err):
+                log("phone call", number)
+                return True, None
+            rc2, out2, err2 = self._sh(["am", "start", "-a", "android.intent.action.DIAL", "-d", "tel:" + number])
+            if rc2 != 0:
+                return False, err2 or err or "the phone refused the call"
+            self._sh(["input", "keyevent", "KEYCODE_CALL"])
+            log("phone call via dialer", number)
+            return True, None
+
+
+# ---------------------------------------------------------------- voice
+
+VOICE_DIR = os.path.join(os.path.expanduser("~"), ".jarvis", "voice")
+VOICE_PY = os.path.join(VOICE_DIR, "venv", "bin", "python")
+VOICE_SCRIPT = os.path.join(VOICE_DIR, "jarvis_say.py")
+VOICE_TONES = ("calm", "dry", "flat")
+
+
+class Voice(object):
+    """The real voice model, when it is installed. Nothing is faked if it is not."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+
+    def installed(self):
+        return os.path.isfile(VOICE_PY) and os.path.isfile(VOICE_SCRIPT)
+
+    def state(self):
+        return {"installed": self.installed(), "tones": list(VOICE_TONES)}
+
+    def say(self, text, tone):
+        """Return (wav bytes, None) or (None, reason). The path is ours, never the caller's."""
+        said = " ".join(str(text or "").split())
+        if not said:
+            return None, "nothing to say"
+        if len(said) > 600:
+            said = said[:600]
+        if tone not in VOICE_TONES:
+            tone = "calm"
+        if not self.installed():
+            return None, "voice not installed"
+        with self.lock:
+            tmpdir = tempfile.mkdtemp(prefix="jarvis-voice-")
+            out = os.path.join(tmpdir, "line.wav")
+            try:
+                p = subprocess.run(
+                    [VOICE_PY, VOICE_SCRIPT, said, "--tone", tone, "--out", out],
+                    capture_output=True, text=True, timeout=40,
+                )
+                if p.returncode != 0:
+                    return None, (p.stderr or p.stdout or "the voice failed").strip()[:200]
+                with open(out, "rb") as fh:
+                    data = fh.read()
+                if not data:
+                    return None, "the voice produced an empty file"
+                log("voice", tone, "%d bytes" % len(data))
+                return data, None
+            except subprocess.TimeoutExpired:
+                return None, "the voice took too long"
+            except Exception as exc:
+                return None, str(exc)
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- HTTP
+
+class Handler(BaseHTTPRequestHandler):
+    tv = None
+    phone = None
+    voice = None
+    token = ""
+
+    def _send(self, code, body, ctype="application/json"):
+        raw = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _same_origin(self):
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        host = self.headers.get("Host") or ""
+        return origin in ("http://" + host, "https://" + host)
+
+    def do_OPTIONS(self):
+        self._send(403, json.dumps({"ok": False, "error": "no cross origin"}))
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html", "/local.html"):
+            try:
+                with open(PAGE, "r", encoding="utf-8") as fh:
+                    html = fh.read()
+            except FileNotFoundError:
+                self._send(500, "local.html missing next to jarvis_bridge.py", "text/plain")
+                return
+            self._send(200, html.replace("__JARVIS_TOKEN__", self.token), "text/html; charset=utf-8")
+            return
+        if path == "/api/state":
+            self._send(200, json.dumps({"tv": self.tv.state(), "phone": self.phone.state(),
+                                        "voice": self.voice.state()}))
+            return
+        self._send(404, json.dumps({"ok": False, "error": "not found"}))
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        if path == "/api/ask":
+            self._send(503, json.dumps({"ok": False, "message": "questions run on the public console, this local copy only talks to your devices"}))
+            return
+        if not self._same_origin():
+            self._send(403, json.dumps({"ok": False, "error": "another page tried to control this, refused"}))
+            return
+        if self.headers.get("x-jarvis-token") != self.token:
+            self._send(403, json.dumps({"ok": False, "error": "this request did not come from the page the bridge served, refused"}))
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except Exception:
+            payload = {}
+
+        if path == "/api/voice":
+            data, err = self.voice.say(payload.get("text", ""), payload.get("tone", "calm"))
+            if data:
+                self._send(200, data, "audio/wav")
+            else:
+                self._send(503 if err == "voice not installed" else 502,
+                           json.dumps({"ok": False, "error": err}))
+            return
+
+        result = None
+        if path == "/api/tv/key":
+            result = self.tv.key(payload.get("key", ""))
+        elif path == "/api/tv/app":
+            result = self.tv.app(payload.get("app", ""))
+        elif path == "/api/tv/power":
+            result = self.tv.power(bool(payload.get("on")))
+        elif path == "/api/phone/unlock":
+            result = self.phone.unlock()
+        elif path == "/api/phone/app":
+            result = self.phone.open_app(payload.get("app", ""))
+        elif path == "/api/phone/call":
+            result = self.phone.call(payload.get("name", ""))
+        elif path == "/api/phone/key":
+            result = self.phone.key(payload.get("key", ""))
+        elif path == "/api/phone/wake":
+            result = self.phone.key("wake")
+        else:
+            self._send(404, json.dumps({"ok": False, "error": "not found"}))
+            return
+        ok, err = result
+        self._send(200 if ok else 502, json.dumps({"ok": ok, "error": err}))
+
+
+def main():
+    cfg = load_config()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default=cfg.get("tv_host"), help="the TV's IP address")
+    ap.add_argument("--mac", default=cfg.get("tv_mac"), help="the TV's MAC, for turning it on")
+    ap.add_argument("--phone", default=cfg.get("phone_serial"), help="adb serial, if more than one device")
+    ap.add_argument("--pin", default=cfg.get("phone_pin"), help="phone lock PIN, if you want the bridge to type it")
+    ap.add_argument("--port", type=int, default=8001)
+    ap.add_argument("--serve", type=int, default=8765)
+    ap.add_argument("--stub", action="store_true", help="run with no devices, for checking the page")
+    ap.add_argument("--scan", action="store_true", help="look for the TV on this network and exit")
+    ap.add_argument("--devices", action="store_true", help="show the TV and the phone adb can see, then exit")
+    args = ap.parse_args()
+
+    if args.scan:
+        sys.exit(ssdp_scan())
+
+    if args.devices:
+        print("tv host:", args.host or "not set")
+        adb = find_adb()
+        print("adb:", adb or "NOT FOUND, install Android platform-tools")
+        if adb:
+            p = subprocess.run([adb, "devices", "-l"], capture_output=True, text=True)
+            print(p.stdout.strip() or p.stderr.strip())
+        sys.exit(0)
+
+    Handler.token = secrets.token_urlsafe(18)
+    Handler.tv = TV(args.host, args.mac, args.stub, args.port)
+    Handler.phone = Phone(args.phone, args.pin, cfg.get("contacts"), cfg.get("apps"), args.stub)
+    Handler.voice = Voice()
+    Handler.tv.start()
+    Handler.phone.start()
+
+    server = ThreadingHTTPServer(("0.0.0.0", args.serve), Handler)
+    print("Jarvis bridge on http://localhost:%d  (same wifi: http://<this-mac-ip>:%d)" % (args.serve, args.serve))
+    print("tv:", "stub" if args.stub else (args.host or "not set"))
+    print("phone:", "stub" if args.stub else (find_adb() or "adb not found"))
+    print("voice:", "installed" if Handler.voice.installed() else "not installed, the browser voice will be used")
+    print("Ctrl-C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nstopped.")
+
+
+if __name__ == "__main__":
+    main()
