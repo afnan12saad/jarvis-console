@@ -50,7 +50,7 @@ As an app
 The console carries its own icon and manifest, so it can sit in the Dock instead of a browser tab.
 Safari: open http://localhost:8765, then Share, then Add to Dock.
 Chrome: open it, then the install button in the address bar, or the menu, Cast Save and Share, Install page as app.
-The icon is the console's own mark: black field, amber dial, one lit arc. Nothing to download; it comes from the bridge.
+The icon is the console's own mark: near-black field, green dial, one lit arc. Nothing to download; it comes from the bridge.
 
 Local use of the public page
 
@@ -59,6 +59,8 @@ Double click index.html. Two things behave differently from a file: the ping has
 Design
 
 True black, one warm amber core, thin hairline panels, mono type, one ringed dial. No purple, no emoji icons, no invented metrics, no em dashes.
+
+The public page is the amber build. The local console on the Mac wears the green skin, taken from the c/ variant: same layout, same panels, same behaviour, a green core instead of amber. The four device slots that report nothing keep an amber dot, as that skin does.
 
 Next steps: see PLAN.md.
 
