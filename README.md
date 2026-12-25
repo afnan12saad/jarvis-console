@@ -9,20 +9,23 @@ Two halves
 | The public console | `index.html` | The page live on Cloudflare Pages. Design and showcase: the clock, the telemetry, the command line, the event log. No devices attached. |
 | The Mac side | `mac/` | The bridge that drives the TV and the phone, plus the local copy of the console that talks to it. |
 
-Inside `mac/`: `start.sh` starts everything, `jarvis_bridge.py` is the bridge, `local.html` is the console page it serves at http://localhost:8765, `setup_jarvis_voice.sh` installs the offline voice once, and `SETUP.md` has the one-time steps.
+Inside `mac/`: `start.sh` starts everything, `jarvis_bridge.py` is the bridge, `local.html` is the console page it serves at http://localhost:8765, `setup_jarvis_voice.sh` installs the offline voice once, `setup_jarvis_chat.sh` installs the local conversation model, `manifest.webmanifest` with `icons/` is the app icon, and `SETUP.md` has the one-time steps.
 
 Set up, once
 
     git clone https://github.com/afnan12saad/jarvis-console.git
     cd jarvis-console
     bash mac/setup_jarvis_voice.sh
+    bash mac/setup_jarvis_chat.sh
     bash mac/start.sh
 
 The voice step comes first. `mac/setup_jarvis_voice.sh` downloads the offline voice model once, about 415 MB, free, no account, into ~/.jarvis/voice, and takes a few minutes. If you skip it, `bash mac/start.sh` still runs: the console falls back to the browser voice and says in the event log which voice it used.
 
+The conversation step is optional and can wait. `mac/setup_jarvis_chat.sh` installs Ollama, a free local model runner, and pulls llama3.2:3b, about 2 GB, after telling you the size and asking. Skip it and every command still works; a question then says out loud that the local model is not there, rather than going quiet. Add `--small` to pull the 1.3 GB model instead.
+
 The first run of `bash mac/start.sh` also asks for the phone's lock PIN once, with the typing hidden, and writes it to config.json beside the scripts with owner-only permissions. Press Enter to skip that. A config that is already there is never overwritten.
 
-Then open http://localhost:8765. To update later, `git pull` then `bash mac/start.sh` again. Nothing leaves the Mac: no cloud, no account, no telemetry.
+Then open http://localhost:8765. To update later, `git pull` then `bash mac/start.sh` again; re-running either setup script is safe and skips whatever is already downloaded. Nothing leaves the Mac: no cloud, no account, no telemetry.
 
 The public page
 
@@ -39,6 +42,15 @@ Five device slots: television, air conditioner, living room lights, air purifier
 Voice and commands
 
 The command line answers typed and spoken commands, and speaks back. The public page uses the browser voice; the Mac bridge uses the offline voice model when it is installed, and says in the event log which one it used. A device change only happens from a command typed or spoken on purpose: a loose phrase or a model's guess is shown as a suggestion and not run.
+
+Anything that is not a command is a question. With the local model installed, the Mac console sends it there, prints the answer, and speaks it in the same voice. Commands always win: the console checks every device command first, and only what is left over reaches the model. The model's words are spoken and logged and nothing more; it cannot move the television, the phone or anything else, and it is told so.
+
+As an app
+
+The console carries its own icon and manifest, so it can sit in the Dock instead of a browser tab.
+Safari: open http://localhost:8765, then Share, then Add to Dock.
+Chrome: open it, then the install button in the address bar, or the menu, Cast Save and Share, Install page as app.
+The icon is the console's own mark: black field, amber dial, one lit arc. Nothing to download; it comes from the bridge.
 
 Local use of the public page
 
