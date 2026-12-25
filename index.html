@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Home Console</title>
-<meta name="theme-color" content="#05080A">
+<meta name="theme-color" content="#040705">
 <meta name="description" content="A home console built like a wall display: a real command line, a ringed clock, live browser telemetry, a timestamped event log, and device slots that stay unavailable until something is connected.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080A'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%234FD8E8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%234FD8E8'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23040705'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%235BE49B' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%235BE49B'/%3E%3C/svg%3E">
 <style>
   :root{
-    --bg:#05080A;
+    --bg:#040705;
     --panel:#0A1116;
     --panel-2:#0D171D;
     --line:rgba(79,216,232,.18);
@@ -17,7 +17,7 @@
     --text:#DDF2F6;
     --label:#5E8A96;
     --dim:#3E5A63;
-    --cyan:#4FD8E8;
+    --cyan:#5BE49B;
     --green:#43E08A;
     --amber:#F2B33D;
     --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
@@ -401,38 +401,38 @@
   }
 </style>
 <style id="ambience">
-  /* One palette, warm amber on true black. The core is the brightest thing here. */
+  /* One palette, green on near black. The core is the brightest thing here. */
   :root{
-    --bg:#000000;
-    --panel:#000000;
-    --panel-2:#0A0603;
-    --line:rgba(255,178,90,.16);
-    --line-2:rgba(255,178,90,.34);
-    --text:#F3E7D2;
-    --label:#A9855A;
-    --dim:#6B5433;
-    --cyan:#FFB25A;
-    --green:#FFD79A;
-    --amber:#C2853A;
+    --bg:#040705;
+    --panel:#040705;
+    --panel-2:#071009;
+    --line:rgba(91,228,155,.16);
+    --line-2:rgba(91,228,155,.34);
+    --text:#CFF3DA;
+    --label:#5F8A6C;
+    --dim:#3E5C48;
+    --cyan:#5BE49B;
+    --green:#A6F7C9;
+    --amber:#E0A33A;
   }
   body{
     background:#000;
-    background-image:radial-gradient(circle at 50% 34%, rgba(255,150,40,.055) 0%, rgba(255,140,30,.02) 28%, transparent 58%);
+    background-image:radial-gradient(circle at 50% 34%, rgba(70,220,140,.055) 0%, rgba(60,210,130,.02) 28%, transparent 58%);
     background-repeat:no-repeat;
   }
   /* panels float: near-black, hairline edge, a breath of warm light */
   .panel{
-    background:rgba(10,6,3,.55);
-    border-color:rgba(255,178,90,.17);
-    box-shadow:0 0 0 1px rgba(0,0,0,.6), 0 0 28px rgba(255,140,30,.035) inset;
+    background:rgba(7,16,9,.55);
+    border-color:rgba(91,228,155,.17);
+    box-shadow:0 0 0 1px rgba(0,0,0,.6), 0 0 28px rgba(60,210,130,.035) inset;
     backdrop-filter:blur(2px);
   }
   .panel:nth-of-type(even){transform:translateY(2px)}
-  .edge{color:#B08A54; background:#000}
+  .edge{color:#6E9A7C; background:#000}
   .edge-r{color:var(--dim)}
-  .ln .m{color:#CBB08A}
-  .ln.warn .m{color:#9A7B52}
-  .ln .m .v{color:#FFC987}
+  .ln .m{color:#A9CBB6}
+  .ln.warn .m{color:#7C9E88}
+  .ln .m .v{color:#8DF0B8}
 
   /* the core */
   .dial-wrap{max-width:320px; isolation:isolate}
@@ -440,46 +440,46 @@
   .dial-wrap::before{
     content:""; position:absolute; inset:-16%; border-radius:50%; z-index:-2;
     background:radial-gradient(circle at 50% 50%,
-      rgba(255,170,70,.22) 0%,
-      rgba(255,150,45,.11) 30%,
-      rgba(255,130,30,.035) 52%,
+      rgba(70,225,145,.20) 0%,
+      rgba(60,210,130,.10) 30%,
+      rgba(60,190,115,.035) 52%,
       transparent 70%);
   }
   .dial-wrap::after{
     content:""; position:absolute; inset:4%; border-radius:50%; z-index:-1;
     background:repeating-conic-gradient(from 0deg,
-      rgba(255,196,120,.34) 0deg .3deg,
+      rgba(140,240,185,.32) 0deg .3deg,
       transparent .3deg 7.2deg);
     -webkit-mask:radial-gradient(circle, transparent 56%, #000 58%, #000 95%, transparent 97%);
     mask:radial-gradient(circle, transparent 56%, #000 58%, #000 95%, transparent 97%);
     opacity:.62;
   }
-  .dial .ring-outer{stroke:rgba(255,178,90,.30); stroke-width:1}
-  .dial .ring-inner{stroke:rgba(255,178,90,.20); stroke-width:1}
-  .dial .ring-mid{stroke:rgba(255,178,90,.13); stroke-width:1}
-  .dial .tick{stroke:rgba(255,178,90,.26); stroke-width:1}
-  .dial .tick.major{stroke:rgba(255,196,120,.85); stroke-width:1.6}
-  .dial .arc-track{stroke:rgba(255,178,90,.10); stroke-width:2.5}
-  .dial .arc{stroke:#FFC172; filter:drop-shadow(0 0 5px rgba(255,160,60,.65))}
-  .dial-time{color:#FFF3DF; text-shadow:0 0 18px rgba(255,150,50,.35)}
-  .dial-up b{color:#FFC987}
+  .dial .ring-outer{stroke:rgba(91,228,155,.30); stroke-width:1}
+  .dial .ring-inner{stroke:rgba(91,228,155,.20); stroke-width:1}
+  .dial .ring-mid{stroke:rgba(91,228,155,.13); stroke-width:1}
+  .dial .tick{stroke:rgba(91,228,155,.26); stroke-width:1}
+  .dial .tick.major{stroke:rgba(140,240,185,.85); stroke-width:1.6}
+  .dial .arc-track{stroke:rgba(91,228,155,.10); stroke-width:2.5}
+  .dial .arc{stroke:#6BEFA8; filter:drop-shadow(0 0 5px rgba(60,220,140,.65))}
+  .dial-time{color:#E8FFF0; text-shadow:0 0 18px rgba(60,220,140,.35)}
+  .dial-up b{color:#8DF0B8}
   .dial-center::before{
     content:""; position:absolute; width:52%; height:52%; border-radius:50%; z-index:-1;
-    background:radial-gradient(circle, rgba(255,170,70,.16) 0%, rgba(255,150,50,.05) 45%, transparent 70%);
+    background:radial-gradient(circle, rgba(70,225,145,.16) 0%, rgba(60,210,130,.05) 45%, transparent 70%);
   }
 
   /* controls: rounded, not pills, warm on hover */
-  button{border-radius:8px; background:#0A0603; border-color:rgba(255,178,90,.18); color:#A9855A}
-  button:hover{color:#FFD79A; border-color:rgba(255,178,90,.42)}
-  button:focus-visible{outline:2px solid #FFB25A; outline-offset:2px}
-  .cmd-input{background:transparent; color:#F3E7D2}
-  .cmd-input::placeholder{color:#6B5330}
-  .mic-btn.listening{color:#100A04; background:#FFB25A; border-color:#FFB25A}
-  .led.green{background:#FFD79A; box-shadow:0 0 7px rgba(255,190,110,.75)}
-  .led.amber{background:#B47A34; box-shadow:0 0 6px rgba(200,130,50,.45)}
-  .led.cyan{background:#FFC172; box-shadow:0 0 7px rgba(255,180,90,.7)}
-  .led.off{background:#2A1F12; box-shadow:none}
-  ::selection{background:rgba(255,178,90,.25)}
+  button{border-radius:8px; background:#071009; border-color:rgba(91,228,155,.18); color:#5F8A6C}
+  button:hover{color:#A6F7C9; border-color:rgba(91,228,155,.42)}
+  button:focus-visible{outline:2px solid #5BE49B; outline-offset:2px}
+  .cmd-input{background:transparent; color:#CFF3DA}
+  .cmd-input::placeholder{color:#4A6B55}
+  .mic-btn.listening{color:#04120A; background:#5BE49B; border-color:#5BE49B}
+  .led.green{background:#A6F7C9; box-shadow:0 0 7px rgba(91,228,155,.75)}
+  .led.amber{background:#B98A34; box-shadow:0 0 6px rgba(224,163,58,.45)}
+  .led.cyan{background:#6BEFA8; box-shadow:0 0 7px rgba(91,228,155,.7)}
+  .led.off{background:#12251A; box-shadow:none}
+  ::selection{background:rgba(91,228,155,.25)}
 </style>
 </head>
 <body>
