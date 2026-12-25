@@ -47,7 +47,9 @@ Anything that is not a command is a question. With the local model installed, th
 
 As an app
 
-The console carries its own icon and manifest, so it can sit in the Dock instead of a browser tab.
+For a double click and no Terminal at all: `bash mac/install_jarvis_app.sh` builds Jarvis.app into /Applications, registers it to start silently at login, and a double click starts the bridge in the background and opens the console. If the bridge is already running it just opens the console. `bash mac/install_jarvis_app.sh --remove` undoes it.
+
+The console also carries its own icon and manifest, so it can sit in the Dock instead of a browser tab.
 Safari: open http://localhost:8765, then Share, then Add to Dock.
 Chrome: open it, then the install button in the address bar, or the menu, Cast Save and Share, Install page as app.
 The icon is the console's own mark: near-black field, green dial, one lit arc. Nothing to download; it comes from the bridge.
