@@ -64,6 +64,7 @@ def config_path():
 
 CONFIG = config_path()
 TOKEN_FILE = os.path.join(os.path.expanduser("~"), ".jarvis_tv_token")
+TOKEN_JSON = os.path.join(os.path.expanduser("~"), ".jarvis", "tv_token.json")
 
 # Apps the bridge knows without asking the phone. Anything else is matched
 # against the phone's own package list at run time.
@@ -205,12 +206,65 @@ class TV(object):
         self.cache = {"connected": False, "model": None, "host": host,
                       "error": None, "stub": stub}
         self._stop = threading.Event()
+        self._backoff = 5.0
+
+    def _token(self):
+        """The token the TV gave us last time, if there is one. Kept in our own
+        file as well as the library's, so a fresh install of the library still
+        finds it."""
+        for path in (TOKEN_JSON, TOKEN_FILE):
+            try:
+                with open(path) as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict) and data.get(self.host):
+                    return data[self.host]
+            except Exception:
+                continue
+        return None
+
+    def _save_token(self):
+        tok = self._token()
+        if not tok:
+            return
+        try:
+            os.makedirs(os.path.dirname(TOKEN_JSON), exist_ok=True)
+            data = {}
+            try:
+                with open(TOKEN_JSON) as fh:
+                    data = json.load(fh)
+            except Exception:
+                data = {}
+            if data.get(self.host) == tok:
+                return
+            data[self.host] = tok
+            fd = os.open(TOKEN_JSON, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                json.dump(data, fh, indent=2)
+                fh.write("\n")
+            log("tv token saved for %s" % self.host)
+        except Exception as exc:
+            log("tv token not saved", str(exc)[:80])
+
+    def _forget_token(self):
+        for path in (TOKEN_JSON, TOKEN_FILE):
+            try:
+                with open(path) as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict) and self.host in data:
+                    data.pop(self.host, None)
+                    with open(path, "w") as fh:
+                        json.dump(data, fh)
+            except Exception:
+                continue
+        log("tv token cleared for %s, pairing again once" % self.host)
 
     def _open(self):
         from samsungtvws import SamsungTVWS
-        tv = SamsungTVWS(host=self.host, port=self.port, token_file=TOKEN_FILE,
+        tok = self._token()
+        tv = SamsungTVWS(host=self.host, port=self.port, token=tok, token_file=TOKEN_FILE,
                          name="Jarvis Console", timeout=2)
         tv.open()
+        self._save_token()
         return tv
 
     def _alive(self):
@@ -225,18 +279,31 @@ class TV(object):
         if self._alive():
             return True
         self.tv = None
-        for port in (self.port, 8002):
-            saved = self.port
-            self.port = port
-            try:
-                self.tv = self._open()
-                self.last_error = None
-                log("tv connected at %s:%s" % (self.host, port))
-                return True
-            except Exception as exc:
-                self.last_error = "%s: %s" % (type(exc).__name__, exc)
-            finally:
-                self.port = saved
+        had_token = self._token() is not None
+        # No token yet: one pass, the TV will ask once. Token rejected: a second
+        # pass without it, which is the one re-pair. Never more than that per try.
+        for attempt in ((0, 1) if had_token else (0,)):
+            for port in (self.port, 8002):
+                saved = self.port
+                self.port = port
+                try:
+                    self.tv = self._open()
+                    self.last_error = None
+                    log("tv connected at %s:%s%s" % (self.host, port, "" if not had_token else ", token reused"))
+                    return True
+                except Exception as exc:
+                    self.last_error = "%s: %s" % (type(exc).__name__, exc)
+                    text = str(exc).lower()
+                    rejected = any(w in text for w in ("auth", "unauthor", "401", "token", "denied", "forbidden"))
+                    if rejected:
+                        # The TV answered, it just wants to pair again: one forget,
+                        # one retry, and no second port this round.
+                        if had_token and attempt == 0:
+                            self._forget_token()
+                            had_token = False
+                        break
+                finally:
+                    self.port = saved
         return False
 
     def _read_model(self):
@@ -266,9 +333,18 @@ class TV(object):
                         self._read_model()
                     self.cache.update(connected=ok, model=self.model,
                                       error=None if ok else self.last_error)
+                # Healthy: look in every half minute. Not healthy: wait longer each
+                # time, so a TV that is off or refusing never gets a prompt storm.
+                if ok:
+                    wait = 30.0
+                else:
+                    wait = min(max(5.0, self._backoff), 120.0)
+                    self._backoff = min(self._backoff * 2.0, 120.0)
             except Exception as exc:
                 self.cache.update(connected=False, error=str(exc))
-            self._stop.wait(2.0)
+                wait = min(max(5.0, self._backoff), 120.0)
+                self._backoff = min(self._backoff * 2.0, 120.0)
+            self._stop.wait(wait)
 
     def state(self):
         with self.lock:
@@ -281,6 +357,7 @@ class TV(object):
             log("stub tv key", name)
             return True, "stub"
         with self.lock:
+            self._backoff = 5.0
             if not self._ensure_locked():
                 return False, "TV not reachable"
             try:
