@@ -41,7 +41,7 @@ Five device slots: television, air conditioner, living room lights, air purifier
 
 Voice and commands
 
-The command line answers typed and spoken commands, and speaks back. The public page uses the browser voice; the Mac bridge uses the offline voice model when it is installed, and says in the event log which one it used. A device change only happens from a command typed or spoken on purpose: a loose phrase or a model's guess is shown as a suggestion and not run.
+The command line answers typed and spoken commands, and speaks back. The public page uses the browser voice; the Mac bridge uses the offline voice model when it is installed, and says in the event log which one it used. The local voice is a young, slightly mechanical take on a light male voice, and there are four takes to switch between with one word: `~/.jarvis/voice/style.sh machine`, or subtle, digital, plain. It applies to the next line spoken. A device change only happens from a command typed or spoken on purpose: a loose phrase or a model's guess is shown as a suggestion and not run.
 
 Anything that is not a command is a question. With the local model installed, the Mac console sends it there, prints the answer, and speaks it in the same voice. Commands always win: the console checks every device command first, and only what is left over reaches the model. The model's words are spoken and logged and nothing more; it cannot move the television, the phone or anything else, and it is told so.
 
