@@ -629,15 +629,65 @@ class Voice(object):
 # ---------------------------------------------------------------- conversation
 
 OLLAMA = os.environ.get("JARVIS_OLLAMA", "http://127.0.0.1:11434")
-CHAT_MODEL = os.environ.get("JARVIS_CHAT_MODEL", "llama3.2:3b")
+DEFAULT_CHAT_MODEL = "llama3.2:3b"
+# Spoken answers are two lines unless the question really needs more. This is the
+# hard stop behind the instruction in the prompt, so a chatty model cannot ramble.
+MAX_SENTENCES = int(os.environ.get("JARVIS_MAX_SENTENCES", "3"))
+MAX_ANSWER_CHARS = int(os.environ.get("JARVIS_MAX_ANSWER_CHARS", "360"))
+CHAT_MODEL_FILE = os.path.join(os.path.expanduser("~"), ".jarvis", "chat_model")
+
+
+def clean_speech(text):
+    """Strip what a model writes but nobody says: markdown marks and list numbers."""
+    t = " ".join(str(text or "").split())
+    t = t.replace("**", "").replace("__", "").replace("`", "")
+    t = re.sub(r"(^|\s)[*_#]+", " ", t)
+    t = re.sub(r"(^|\s)(\d{1,2})[.)]\s+", " ", t)
+    t = re.sub(r"\s{2,}", " ", t)
+    return t.strip()
+
+
+def trim_answer(text):
+    """Keep the spoken answer to a couple of lines, whatever the model felt like writing."""
+    out, cur = [], ""
+    for ch in text:
+        cur += ch
+        if ch in ".!?" and len(cur.strip()) > 1:
+            out.append(cur.strip())
+            cur = ""
+            if len(out) >= MAX_SENTENCES:
+                break
+    if cur.strip() and len(out) < MAX_SENTENCES:
+        out.append(cur.strip())
+    joined = clean_speech(" ".join(out).strip() or text.strip())
+    if len(joined) > MAX_ANSWER_CHARS:
+        joined = joined[:MAX_ANSWER_CHARS].rsplit(" ", 1)[0] + "."
+    return joined
+
+
+def chat_model():
+    """Which model answers: JARVIS_CHAT_MODEL, then ~/.jarvis/chat_model, then the
+    small default. Read per question, so switching takes effect without a restart."""
+    env = os.environ.get("JARVIS_CHAT_MODEL", "").strip()
+    if env:
+        return env
+    try:
+        with open(CHAT_MODEL_FILE) as fh:
+            name = fh.read().strip()
+        if name:
+            return name
+    except Exception:
+        pass
+    return DEFAULT_CHAT_MODEL
+
+
+CHAT_MODEL = chat_model()
 
 CHAT_SYSTEM = (
-    "You are Jarvis, the voice of a home console running entirely on this Mac. "
-    "Answer the way you would say it out loud: one or two short sentences, plain words. "
-    "No lists, no markdown, no headings, no emoji. "
-    "You cannot work the television, the phone or anything else in the house. Those change only "
-    "when Mohammed types or says a command the console already knows, so if he asks you to do "
-    "something like that, say it takes the command rather than you."
+    "You are Jarvis, the voice of a home console on this Mac. Answer out loud: two short lines is "
+    "the ideal, and go longer only when the question genuinely needs it. Plain spoken English, no "
+    "lists, no headings, no markdown, no emoji. You cannot work the television or the phone; those "
+    "take a typed command."
 )
 
 
@@ -668,11 +718,87 @@ class Chat(object):
         return sorted(m.get("name", "") for m in (tags.get("models") or []))
 
     def state(self):
+        want = chat_model()
         names = self.models()
         if names is None:
-            return {"running": False, "model": CHAT_MODEL, "ready": False, "models": []}
-        ready = any(n == CHAT_MODEL or n.split(":")[0] == CHAT_MODEL.split(":")[0] for n in names)
-        return {"running": True, "model": CHAT_MODEL, "ready": ready, "models": names}
+            return {"running": False, "model": want, "ready": False, "models": []}
+        ready = any(n == want or n.split(":")[0] == want.split(":")[0] for n in names)
+        return {"running": True, "model": want, "ready": ready, "models": names}
+
+
+    def stream(self, text):
+        """Yield the answer a sentence at a time, so the first line can be spoken
+        while the rest is still being written. Raises RuntimeError with a message
+        that can be said out loud."""
+        said = " ".join(str(text or "").split())
+        if not said:
+            raise RuntimeError("nothing was asked")
+        if len(said) > 600:
+            said = said[:600]
+        want = chat_model()
+        st = self.state()
+        if not st["running"]:
+            raise RuntimeError("the local model is not running, so there is no answer. start it with brew services start ollama")
+        if not st["ready"]:
+            raise RuntimeError("the model %s is not on this mac yet, run bash mac/setup_jarvis_chat.sh --model %s" % (want, want))
+        turns = list(self.history) + [{"role": "user", "content": said}]
+        payload = {
+            "model": want,
+            "stream": True,
+            "messages": [{"role": "system", "content": CHAT_SYSTEM}] + turns,
+            "options": {"temperature": 0.7, "num_predict": 110},
+            "keep_alive": "2h",
+        }
+        req = urllib.request.Request(OLLAMA.rstrip("/") + "/api/chat",
+                                     data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+        buf = ""
+        full = ""
+        sent_count = 0
+        started = time.time()
+        try:
+            with urllib.request.urlopen(req, timeout=90.0) as res:
+                for raw in res:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:
+                        continue
+                    piece = ((obj.get("message") or {}).get("content") or "")
+                    if piece:
+                        buf += piece
+                        full += piece
+                        while True:
+                            cut = -1
+                            for i, ch in enumerate(buf):
+                                if ch in ".!?" and (i + 1 == len(buf) or buf[i + 1] in " \n"):
+                                    cut = i
+                                    break
+                            if cut < 0:
+                                break
+                            sentence, buf = buf[:cut + 1], buf[cut + 1:].lstrip()
+                            if sentence.strip():
+                                yield clean_speech(sentence)
+                                sent_count += 1
+                                if sent_count >= MAX_SENTENCES:
+                                    raise StopIteration
+        except urllib.error.URLError as exc:
+            raise RuntimeError("the local model took too long, so it was dropped" if "timed out" in str(exc).lower()
+                               else "the local model stopped answering, check that ollama is still running")
+        except StopIteration:
+            pass
+        except socket.timeout:
+            raise RuntimeError("the local model took too long, so it was dropped")
+        if buf.strip() and sent_count < MAX_SENTENCES:
+            yield clean_speech(buf.strip())
+            full += "" if full.endswith(buf.strip()) else buf.strip()
+        answer = " ".join(full.split())
+        if answer:
+            with self.lock:
+                self.history = (turns + [{"role": "assistant", "content": answer}])[-4:]
+            log("chat", want, "%.1fs" % (time.time() - started))
 
     def ask(self, text):
         """Return (answer, None) or (None, reason the caller can say out loud)."""
@@ -681,19 +807,20 @@ class Chat(object):
             return None, "nothing was asked"
         if len(said) > 600:
             said = said[:600]
+        want = chat_model()
         st = self.state()
         if not st["running"]:
             return None, "the local model is not running, so there is no answer. start it with brew services start ollama"
         if not st["ready"]:
-            return None, "the model %s is not on this mac yet, run bash mac/setup_jarvis_chat.sh" % CHAT_MODEL
+            return None, "the model %s is not on this mac yet, run bash mac/setup_jarvis_chat.sh --model %s" % (want, want)
         with self.lock:
             turns = list(self.history) + [{"role": "user", "content": said}]
             payload = {
-                "model": CHAT_MODEL,
+                "model": want,
                 "stream": False,
                 "messages": [{"role": "system", "content": CHAT_SYSTEM}] + turns,
-                "options": {"temperature": 0.7, "num_predict": 160},
-                "keep_alive": "30m",
+                "options": {"temperature": 0.7, "num_predict": 110},
+                "keep_alive": "2h",
             }
             started = time.time()
             try:
@@ -707,10 +834,11 @@ class Chat(object):
             except Exception as exc:
                 return None, "the local model failed: %s" % str(exc)[:120]
             answer = " ".join(((res.get("message") or {}).get("content") or "").split())
+            answer = trim_answer(answer)
             if not answer:
                 return None, "the local model gave an empty answer"
-            self.history = (turns + [{"role": "assistant", "content": answer}])[-8:]
-            log("chat", CHAT_MODEL, "%.1fs" % (time.time() - started))
+            self.history = (turns + [{"role": "assistant", "content": answer}])[-4:]
+            log("chat", want, "%.1fs" % (time.time() - started))
             return answer, None
 
 
@@ -790,12 +918,40 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             payload = {}
 
+        if path == "/api/ask/stream":
+            # Same gate as everything else, then the answer one sentence at a time.
+            # The body was already read above, so nothing else is taken off the wire.
+            body = payload
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            started = time.time()
+            first = None
+            try:
+                for sentence in self.chat.stream(body.get("q") or body.get("text") or ""):
+                    if first is None:
+                        first = time.time() - started
+                        log("chat", "first sentence", "%.1fs" % first)
+                    self.wfile.write((json.dumps({"s": sentence}) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                self.wfile.write((json.dumps({"done": True, "first": None if first is None else round(first, 2),
+                                              "secs": round(time.time() - started, 2)}) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            except Exception as exc:
+                try:
+                    self.wfile.write((json.dumps({"error": str(exc)}) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            return
+
         if path == "/api/ask":
             # A question, not a command. The model's words are spoken and logged;
             # they are never fed back into the console's command matcher.
             answer, err = self.chat.ask(payload.get("q") or payload.get("text") or "")
             if answer:
-                self._send(200, json.dumps({"ok": True, "answer": answer, "model": CHAT_MODEL}))
+                self._send(200, json.dumps({"ok": True, "answer": answer, "model": chat_model()}))
             else:
                 self._send(503, json.dumps({"ok": False, "error": err}))
             return
@@ -876,9 +1032,9 @@ def main():
     if not _cs["running"]:
         print("chat: ollama is not running, questions will say so")
     elif not _cs["ready"]:
-        print("chat: ollama is up but %s is not pulled, run bash mac/setup_jarvis_chat.sh" % CHAT_MODEL)
+        print("chat: ollama is up but %s is not pulled, run bash mac/setup_jarvis_chat.sh --model %s" % (_cs["model"], _cs["model"]))
     else:
-        print("chat: %s, local" % CHAT_MODEL)
+        print("chat: %s, local" % _cs["model"])
     print("Ctrl-C to stop.")
     try:
         server.serve_forever()

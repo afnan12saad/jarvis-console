@@ -225,30 +225,61 @@ JS = r'''<script id="local-bridge-js">
       if (talking) { say('still answering the last question, one moment', 'warn'); return; }
       talking = true;
       var started = Date.now();
+      var firstAt = null;
+      var done = false;
       say('<span class="v">ask</span> ' + esc(text) + ', <span class="v">local</span>');
-      fetch('/api/ask', {
+      function finish() { talking = false; }
+      function speakLine(line) {
+        if (firstAt === null) { firstAt = (Date.now() - started) / 1000; }
+        say('<span class="v">jarvis</span> ' + esc(line));
+        if (window.consoleSpeak) { window.consoleSpeak(line, 'neutral'); }
+      }
+      function failed(why) {
+        if (done) { return; }
+        done = true;
+        finish();
+        say('<span class="v">jarvis</span> not answered, ' + esc(why), 'warn');
+        if (window.consoleSpeak) { window.consoleSpeak('not answered, ' + why, 'low'); }
+      }
+      fetch('/api/ask/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jarvis-token': TOKEN },
         body: JSON.stringify({ q: text })
       })
-        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b || {} }; }); })
-        .then(function (res) {
-          talking = false;
-          if (res.ok && res.body.answer) {
-            var secs = ((Date.now() - started) / 1000).toFixed(1);
-            say('<span class="v">jarvis</span> ' + esc(res.body.answer) + ' <span class="v">' + secs + 's</span>');
-            if (window.consoleSpeak) { window.consoleSpeak(res.body.answer, 'neutral'); }
-            return;
+        .then(function (r) {
+          if (!r.ok || !r.body) {
+            return r.json().then(function (b) { failed((b && b.error) || 'the local model did not answer'); });
           }
-          var why = res.body.error || 'the local model did not answer';
-          say('<span class="v">jarvis</span> not answered, ' + esc(why), 'warn');
-          if (window.consoleSpeak) { window.consoleSpeak('not answered, ' + why, 'low'); }
+          var reader = r.body.getReader();
+          var dec = new TextDecoder();
+          var buf = '';
+          function pump() {
+            return reader.read().then(function (res) {
+              if (res.done) { if (!done) { done = true; finish(); } return; }
+              buf += dec.decode(res.value, { stream: true });
+              var lines = buf.split('\n');
+              buf = lines.pop();
+              for (var i = 0; i < lines.length; i++) {
+                var raw = lines[i].trim();
+                if (!raw) { continue; }
+                var o = null;
+                try { o = JSON.parse(raw); } catch (e) { o = null; }
+                if (!o) { continue; }
+                if (o.s) { speakLine(o.s); }
+                else if (o.error) { failed(o.error); }
+                else if (o.done) {
+                  if (!done) { done = true; finish(); }
+                  var secs = ((Date.now() - started) / 1000).toFixed(1);
+                  var first = firstAt === null ? 'never' : firstAt.toFixed(1);
+                  say('answered in <span class="v">' + secs + 's</span>, first line at <span class="v">' + first + 's</span>');
+                }
+              }
+              return pump();
+            });
+          }
+          return pump();
         })
-        .catch(function () {
-          talking = false;
-          say('<span class="v">jarvis</span> not answered, the bridge is not running', 'warn');
-          if (window.consoleSpeak) { window.consoleSpeak('not answered, the bridge is not running', 'low'); }
-        });
+        .catch(function () { failed('the bridge is not running'); });
     }
   };
 
